@@ -116,7 +116,16 @@ Deno.serve(async (req) => {
       const integrationId = await findIntegrationId(supabase, tid);
       if (!integrationId) { log.info('[Bling Webhook] Integration_id não encontrado para tenant:', tid); continue; }
       let r: { success: boolean; message: string } | null = null;
-      if (resource === 'produtos' && dataId) {
+      // O Bling (webhooks v1) manda o recurso em inglês: order, product, stock, contact. O código só aceitava
+      // os nomes em português e NENHUM aviso era processado (28/11/2026: pedido apagado no Bling seguia aqui).
+      // Produto: só a exclusão pelo aviso; alteração chega em rajadas de centenas e entra pela sincronização.
+      if (resource === 'product' && action === 'deleted' && dataId) {
+        r = await processProductEvent(supabase, tid, integrationId, action as string, dataId as number, insertedEvent.id, log);
+      } else if (resource === 'order' && dataId) {
+        r = await processOrderEvent(supabase, tid, integrationId, action as string, dataId as number, insertedEvent.id, log);
+      } else if ((resource === 'contact' || resource === 'customer') && dataId) {
+        r = await processCustomerEvent(supabase, tid, integrationId, action as string, dataId as number, insertedEvent.id, log);
+      } else if (resource === 'produtos' && dataId) {
         r = await processProductEvent(supabase, tid, integrationId, action as string, dataId as number, insertedEvent.id, log);
       } else if ((resource === 'estoques' || resource === 'stock' || resource === 'estoques_virtuais' || resource === 'virtual_stock') && payload.data) {
         r = await processStockEvent(supabase, tid, integrationId, action as string, payload.data as Record<string, unknown>, insertedEvent.id, log);
