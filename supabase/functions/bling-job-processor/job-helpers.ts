@@ -14,14 +14,7 @@ export async function ensureValidToken(supabase: ServiceClient, connection: Reco
   return ensureBlingToken(supabase, connection, '[BLING-JOB]');
 }
 
-export function safeParseDate(dateStr: string | null | undefined): string | null {
-  if (!dateStr || dateStr === '' || dateStr === 'null') return null;
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return null;
-    return date.toISOString();
-  } catch { return null; }
-}
+export { safeParseDate } from "../_shared/bling-sync-helpers.ts";
 
 export async function fetchOrderDetails(accessToken: string, orderId: number, log: Log): Promise<Record<string, unknown> | null> {
   const response = await fetch(`${BLING_API_BASE}/pedidos/vendas/${orderId}`, {

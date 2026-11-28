@@ -95,13 +95,18 @@ export async function fetchBlingDetail(
   return result.data || null;
 }
 
-/** Safely parse an ISO date string */
+/** Data do Bling -> ISO. O Bling manda só a data ("2026-11-28") ou data e hora SEM fuso ("2026-11-28 10:15:00"),
+ *  sempre no horário de Brasília. `new Date()` lia isso como UTC: o pedido de hoje ficava ontem às 21h (28/11/2026). */
 export function safeParseDate(dateStr: string | null | undefined): string | null {
   if (!dateStr || dateStr === '' || dateStr === 'null' || dateStr === 'undefined') {
     return null;
   }
   try {
-    const date = new Date(dateStr);
+    let s = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) s += 'T00:00:00-03:00';
+    else if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(s)) s = s.replace(' ', 'T') + '-03:00';
+    if (s.startsWith('0000-00-00')) return null;
+    const date = new Date(s);
     if (isNaN(date.getTime())) return null;
     return date.toISOString();
   } catch {

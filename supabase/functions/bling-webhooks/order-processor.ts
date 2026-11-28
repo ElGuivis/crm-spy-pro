@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 type ServiceClient = ReturnType<typeof createClient>;
 import type { Logger } from "../_shared/correlation.ts";
 import { getValidAccessToken } from './webhook-helpers.ts';
+import { safeParseDate } from '../_shared/bling-sync-helpers.ts';
 import { loadChannelScope, orderInChannels, orderChannelId } from '../_shared/bling-channels.ts';
 
 const BLING_API_BASE = 'https://api.bling.com.br/Api/v3';
@@ -67,9 +68,9 @@ export async function processOrderEvent(
   const orderData = {
     bling_id: order.id, integration_id: integrationId, tenant_id: tenantId,
     numero: String(order.numero || order.id), numero_loja: order.numeroLoja || null,
-    numero_pedido_compra: order.numeroPedidoCompra || null, data_criacao: order.data || null,
-    data_modificacao: order.dataModificacao || null, data_saida: order.dataSaida || null,
-    data_prevista: order.dataPrevista || null, situacao_id: situacao.id || null,
+    numero_pedido_compra: order.numeroPedidoCompra || null, data_criacao: safeParseDate(order.data as string),
+    data_modificacao: safeParseDate(order.dataModificacao as string), data_saida: safeParseDate(order.dataSaida as string),
+    data_prevista: safeParseDate(order.dataPrevista as string), situacao_id: situacao.id || null,
     situacao_nome: situacao.valor || null, valor_total: order.total || null,
     valor_produtos: order.totalProdutos || null, valor_desconto: desconto.valor || null,
     valor_frete: transporte.fretePorConta === 0 ? (transporte.frete || null) : null,
