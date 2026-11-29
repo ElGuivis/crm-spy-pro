@@ -80,7 +80,8 @@ function extractTypesFunctionNames(content: string): string[] {
   const fnBlock = content.match(/Functions:\s*\{([\s\S]*?)^\s{4}\}/m);
   if (!fnBlock) return [];
   const fns: string[] = [];
-  const re = /^\s{6}(\w+):\s*\{/gm;
+  // Função com sobrecarga sai como união: `nome:\n | { Args... } | { Args... }`.
+  const re = /^\s{6}(\w+):\s*(?:\|\s*)?\{/gm;
   let m: RegExpExecArray | null;
   while ((m = re.exec(fnBlock[1])) !== null) fns.push(m[1]);
   return [...new Set(fns)].sort();
