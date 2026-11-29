@@ -66,7 +66,6 @@ interface EnhancedDashboardStats {
   hasError: boolean;
 }
 
-
 export function useDashboardStats(): EnhancedDashboardStats {
   const { tenantId } = useAuth();
   const [stats, setStats] = useState<EnhancedDashboardStats>({
@@ -220,7 +219,6 @@ export function useDashboardStats(): EnhancedDashboardStats {
         if (lastMonthConversations && lastMonthConversations > 0) {
           conversationChange = Math.round(((thisMonthConversations || 0) - lastMonthConversations) / lastMonthConversations * 100);
         }
-
 
         // Bulk campaign stats
         const totalCampaigns = bulkCampaignsData?.length || 0;

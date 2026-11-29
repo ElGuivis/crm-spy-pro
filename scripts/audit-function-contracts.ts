@@ -62,7 +62,8 @@ function parseClassification(md: string): Map<string, FnClass> {
 
     if (!currentClass) continue;
 
-    const match = line.match(/^\|\s*([a-z][a-z0-9-]+)\s*\|/);
+    // `*` e não `+`: existe função de uma letra (`r`, links curtos)
+    const match = line.match(/^\|\s*([a-z][a-z0-9-]*)\s*\|/);
     if (match) {
       map.set(match[1], currentClass);
     }
@@ -77,7 +78,7 @@ function parseConfigToml(toml: string): Map<string, boolean> {
   let currentFn: string | null = null;
 
   for (const line of toml.split("\n")) {
-    const fnMatch = line.match(/^\[functions\.([a-z][a-z0-9-]+)\]/);
+    const fnMatch = line.match(/^\[functions\.([a-z][a-z0-9-]*)\]/);
     if (fnMatch) {
       currentFn = fnMatch[1];
       continue;

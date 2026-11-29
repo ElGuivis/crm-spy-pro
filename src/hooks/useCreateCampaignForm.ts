@@ -10,7 +10,6 @@ import { safetyPayload } from "@/components/bulk-campaigns/create/safetyPayload"
 import { DEFAULT_REPLY_DELAY, replyDelayPayload, type ReplyDelay } from "@/components/bulk-campaigns/create/replyDelay";
 
 const logger = createLogger("useCreateCampaignForm");
-
 export const DEFAULT_SCHEDULE: Record<string, { enabled: boolean; start: string; end: string }> = {
   "1": { enabled: true, start: "09:00", end: "18:00" },
   "2": { enabled: true, start: "09:00", end: "18:00" },
@@ -20,7 +19,6 @@ export const DEFAULT_SCHEDULE: Record<string, { enabled: boolean; start: string;
   "6": { enabled: true, start: "09:00", end: "16:00" },
   "0": { enabled: false, start: "09:00", end: "16:00" },
 };
-
 const KNOWN_PHONE_KEYS = /^(telefone|phone|celular|whatsapp|número|numero)$/i;
 const KNOWN_NAME_KEYS = /^(nome|name)$/i;
 

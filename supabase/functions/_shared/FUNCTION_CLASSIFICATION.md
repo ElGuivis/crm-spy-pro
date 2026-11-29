@@ -21,6 +21,8 @@ All resource lookups MUST include `.eq('tenant_id', authTenantId)`.
 | create-team-member | Admin creates invite |
 | delete-account | User deletes own account |
 | email-campaign-send-test | User sends test email |
+| ga4-monthly | User reads the monthly GA4 report; only for the tenant that owns the GA4 property |
+| order-notification-test | Admin (`is_tenant_admin`) sends 1 test message (order status / reactivation); costs 1 token |
 | evolution-api | User manages WhatsApp instances |
 | get-store-statuses | User checks store status |
 | google-ads-ai | Admin lista as IAs integradas e pede o parecer do consultor com IA (tela Google Ads) |
@@ -162,6 +164,7 @@ These are called by pg_cron or other edge functions, never directly by users.
 
 | bot-engine | Called by whatsapp-webhook |
 | bulk-status-update-li | Cron: update LI statuses |
+| bulk-reply-scheduled | Cron (2 min): sends bulk-campaign auto-replies scheduled for the campaign window; resends stuck `sending` |
 | cashback-reminder-processor | Cron: cashback reminders |
 | cashback-release | Cron (15 min): libera créditos de cashback vencidos e desativa cupons de pedidos cancelados/devolvidos |
 | conversation-inactivity-processor | Cron: inactivity timeouts |
@@ -209,6 +212,8 @@ These MUST validate incoming data via other means (webhook signature, state toke
 | nuvemshop-oauth-callback | Validates oauth_state from DB; `frontend_url` checked against allowlist |
 | nuvemshop-webhook | HMAC-SHA256 in `x-linkedstore-hmac-sha256` (Nuvemshop Client Secret) |
 | nuvemshop-webhook-lgpd | HMAC-SHA256 in `x-linkedstore-hmac-sha256`; invalid events are logged and **not processed** |
+| presale-signup | Public form of `/vip/:slug` and `/cadastro/:slug`: rate limit 8 submissions/10 min per IP, honeypot field `website`, server-side validation; only writes to the page's own tenant (`presale_pages.is_active`) |
+| r | Short link code looked up in `short_links`; only redirects to the stored URL (no open redirect); 600/min per IP; expired code falls back to the cart page |
 | validate-team-invite | Validates invite token (read-only) |
 | whatsapp-webhook | Per-instance token in the URL **path**: `/whatsapp-webhook/<HMAC-SHA256(WA_WEBHOOK_SECRET, instanceName)>` checked against `payload.instance` (Evolution does not send an `apikey` header). Registered by `evolution-api` (`handleStatus`, `reconfigure-webhook`) |
 
