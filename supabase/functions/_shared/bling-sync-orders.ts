@@ -12,6 +12,7 @@ import {
 } from "./bling-sync-helpers.ts";
 import { orderInChannels, orderListQueries } from "./bling-channels.ts";
 import { refreshBlingSituations } from "./bling-situations.ts";
+import { refreshBlingPaymentMethods } from "./bling-payment-methods.ts";
 
 const log = createLogger("bling-sync-orders", "shared");
 
@@ -34,6 +35,8 @@ export async function syncOrders(
   const queries = orderListQueries(storeIds);
   // nomes dos status (inclusive personalizados) antes dos pedidos: o gatilho de bling_orders usa
   if (!resume.query && !resume.page) await refreshBlingSituations(supabase, accessToken, integrationId, tenantId);
+  // nomes/taxas das formas de pagamento (aba Lucro real); no máximo 1x por dia
+  if (!resume.query && !resume.page) await refreshBlingPaymentMethods(supabase, accessToken, integrationId, tenantId);
 
   // uma listagem por canal escolhido (o Bling filtra por idLoja) ou uma só, filtrada aqui
   for (let qi = resume.query ?? 0; qi < queries.length; qi++) {
