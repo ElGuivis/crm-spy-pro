@@ -17,7 +17,8 @@ export function normalizeEmail(email: string | null | undefined): string | null 
   const e = (email ?? "").trim().toLowerCase();
   const m = /^([^@\s]+)@([^@\s]+\.[^@\s]+)$/.exec(e);
   if (!m) return null;
-  let [, user, domain] = m;
+  const [, localPart, domain] = m;
+  let user = localPart;
   if (domain === "gmail.com" || domain === "googlemail.com") user = user.split("+")[0].replace(/\./g, "");
   return user ? `${user}@${domain}` : null;
 }

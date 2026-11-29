@@ -26,7 +26,7 @@ export function validateKeywordText(text: string): { ok: true; text: string } | 
   if (!t) return { ok: false, error: "palavra-chave vazia" };
   if (t.length > BUILD.maxKeywordChars) return { ok: false, error: `palavra-chave acima de ${BUILD.maxKeywordChars} caracteres` };
   if (t.split(" ").length > BUILD.maxKeywordWords) return { ok: false, error: `palavra-chave com mais de ${BUILD.maxKeywordWords} palavras` };
-  if (/[!@%,*()=+{}\[\]\\<>?;:~`|^]/.test(t)) return { ok: false, error: "palavra-chave com simbolo nao permitido" };
+  if (/[!@%,*()=+{}[\]\\<>?;:~`|^]/.test(t)) return { ok: false, error: "palavra-chave com simbolo nao permitido" };
   return { ok: true, text: t };
 }
 

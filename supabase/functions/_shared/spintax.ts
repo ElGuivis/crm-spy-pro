@@ -26,7 +26,7 @@ export function renderBulkMessage(template: string, name: string | null, variabl
     .replace(/{primeiro_nome}/gi, contactName.split(/\s+/)[0] || "");
   for (const [key, val] of Object.entries(variables || {})) {
     if (key === "nome" || key === "primeiro_nome") continue;
-    msg = msg.replace(new RegExp(`\{${key}\}`, "gi"), String(val ?? ""));
+    msg = msg.replace(new RegExp(`{${key}}`, "gi"), String(val ?? ""));
   }
   return resolveSpintax(msg);
 }

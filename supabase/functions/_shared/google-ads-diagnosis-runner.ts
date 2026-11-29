@@ -105,7 +105,8 @@ export async function diagnoseAccount(
         const { error } = await supabase.from("google_ads_recommendations")
           .update({ ...fields, ...(reopen ? { status: "pending", decided_at: null, decided_by: null } : {}) }).eq("id", prev.id);
         if (error) throw new Error(`atualizar alerta: ${error.message}`);
-        reopen ? counts.reopened++ : counts.updated++;
+        if (reopen) counts.reopened++;
+        else counts.updated++;
       } // approved/rejected/applied/failed: respeita a decisao do usuario
     }
 
