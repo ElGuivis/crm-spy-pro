@@ -1007,6 +1007,57 @@ export type Database = {
           },
         ]
       }
+      bling_formas_pagamento: {
+        Row: {
+          descricao: string
+          forma_id: number
+          integration_id: string
+          situacao: number | null
+          taxa_aliquota: number
+          taxa_valor: number
+          tenant_id: string
+          tipo_pagamento: number | null
+          updated_at: string
+        }
+        Insert: {
+          descricao: string
+          forma_id: number
+          integration_id: string
+          situacao?: number | null
+          taxa_aliquota?: number
+          taxa_valor?: number
+          tenant_id: string
+          tipo_pagamento?: number | null
+          updated_at?: string
+        }
+        Update: {
+          descricao?: string
+          forma_id?: number
+          integration_id?: string
+          situacao?: number | null
+          taxa_aliquota?: number
+          taxa_valor?: number
+          tenant_id?: string
+          tipo_pagamento?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bling_formas_pagamento_integration_id_fkey"
+            columns: ["integration_id"]
+            isOneToOne: false
+            referencedRelation: "integrations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bling_formas_pagamento_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bling_order_items: {
         Row: {
           aliquota_ipi: number | null
@@ -12544,6 +12595,176 @@ export type Database = {
           },
         ]
       }
+      profit_fixed_costs: {
+        Row: {
+          amount: number
+          category: string
+          created_at: string
+          created_by: string | null
+          ends_on: string | null
+          id: string
+          name: string
+          recurring: boolean
+          starts_on: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          amount: number
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          id?: string
+          name: string
+          recurring?: boolean
+          starts_on: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          ends_on?: string | null
+          id?: string
+          name?: string
+          recurring?: boolean
+          starts_on?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profit_fixed_costs_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profit_payment_fees: {
+        Row: {
+          fee_fixed: number
+          fee_percent: number
+          id: string
+          installment_percent: number
+          method_code: string
+          method_name: string | null
+          source: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          fee_fixed?: number
+          fee_percent?: number
+          id?: string
+          installment_percent?: number
+          method_code: string
+          method_name?: string | null
+          source: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          fee_fixed?: number
+          fee_percent?: number
+          id?: string
+          installment_percent?: number
+          method_code?: string
+          method_name?: string | null
+          source?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profit_payment_fees_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profit_settings: {
+        Row: {
+          free_shipping_cost: number
+          packaging_cost: number
+          platform_fee_percent: number
+          tax_percent: number
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          free_shipping_cost?: number
+          packaging_cost?: number
+          platform_fee_percent?: number
+          tax_percent?: number
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          free_shipping_cost?: number
+          packaging_cost?: number
+          platform_fee_percent?: number
+          tax_percent?: number
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profit_settings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profit_shipping_costs: {
+        Row: {
+          cost_per_shipment: number
+          id: string
+          method_code: string
+          method_name: string | null
+          source: string
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          cost_per_shipment: number
+          id?: string
+          method_code: string
+          method_name?: string | null
+          source: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          cost_per_shipment?: number
+          id?: string
+          method_code?: string
+          method_name?: string | null
+          source?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profit_shipping_costs_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       public_rate_limits: {
         Row: {
           bucket: string
@@ -14125,6 +14346,15 @@ export type Database = {
         Returns: boolean
       }
       archive_orphan_flow_campaigns: { Args: never; Returns: number }
+      bling_order_is_li_copy: {
+        Args: { _numero_loja: string; _tenant_id: string }
+        Returns: boolean
+      }
+      bling_situacao_padrao: { Args: { _id: number }; Returns: string }
+      bling_status_is_sale: {
+        Args: { _integration_id: string; _situacao_id: number }
+        Returns: boolean
+      }
       br_phone_key: { Args: { p: string }; Returns: string }
       bulk_contact_phone_key: { Args: { p: string }; Returns: string }
       bump_flow_campaign: {
@@ -14163,7 +14393,12 @@ export type Database = {
         }[]
       }
       claim_bulk_reply: {
-        Args: { _phone_key: string; _status: string; _tenant_id: string }
+        Args: {
+          _integration_id?: string
+          _phone_key: string
+          _status: string
+          _tenant_id: string
+        }
         Returns: {
           campaign_id: string
           contact_id: string
@@ -14616,6 +14851,10 @@ export type Database = {
           variation_id: number
         }[]
       }
+      get_profit_report: {
+        Args: { _month?: string; _tenant_id: string }
+        Returns: Json
+      }
       get_reactivation_results: {
         Args: { p_config_id: string }
         Returns: {
@@ -14800,6 +15039,42 @@ export type Database = {
       map_evolution_status: { Args: { status: string }; Returns: string }
       mask_secret: { Args: { _plaintext: string }; Returns: string }
       process_churn_campaigns: { Args: never; Returns: undefined }
+      profit_li_payment_label: {
+        Args: { _nome: string; _tipo: string }
+        Returns: string
+      }
+      profit_order_lines: {
+        Args: { _from: string; _tenant_id: string; _to: string }
+        Returns: {
+          customer: string
+          discount: number
+          installments: number
+          interest_paid_by_customer: boolean
+          items: number
+          items_without_cost: number
+          order_id: string
+          order_number: string
+          ordered_at: string
+          packaging: number
+          payment_code: string
+          payment_configured: boolean
+          payment_fee: number
+          payment_name: string
+          platform_fee: number
+          product_cost: number
+          products_gross: number
+          profit: number
+          revenue: number
+          shipping_basis: string
+          shipping_charged: number
+          shipping_code: string
+          shipping_cost: number
+          shipping_name: string
+          source: string
+          status: string
+          tax: number
+        }[]
+      }
       recompute_coupon_usage: {
         Args: { p_code: string; p_integration_id: string }
         Returns: undefined
@@ -14821,6 +15096,10 @@ export type Database = {
       }
       release_bulk_campaign_lock: {
         Args: { _campaign_id: string; _next_send_seconds: number }
+        Returns: undefined
+      }
+      remove_profit_fixed_cost: {
+        Args: { _id: string; _month: string; _tenant_id: string }
         Returns: undefined
       }
       replace_chatbot_flow: {
@@ -14866,6 +15145,27 @@ export type Database = {
         }[]
       }
       rollup_instagram_metrics: { Args: { p_date?: string }; Returns: Json }
+      save_profit_fixed_cost: {
+        Args: {
+          _amount: number
+          _category: string
+          _id?: string
+          _month: string
+          _name: string
+          _recurring: boolean
+          _tenant_id: string
+        }
+        Returns: string
+      }
+      save_profit_settings: {
+        Args: {
+          _payment_fees?: Json
+          _settings: Json
+          _shipping_costs?: Json
+          _tenant_id: string
+        }
+        Returns: undefined
+      }
       schedule_bulk_campaigns: { Args: never; Returns: Json }
       schedule_email_campaigns: { Args: never; Returns: Json }
       search_available_products: {

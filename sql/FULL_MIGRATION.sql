@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict C9yHaLKdIcrdUZcidIrx7yh940PhO6QTLfeqGFs5NB7SfQQ3HATv5NSID4AThIe
+\restrict Wjb786YKPioMwWqSbpPOVld1mzgB7oTCyoHma3HbUZxXYtUYQRWlj0D61GD2Mel
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -252,6 +252,81 @@ $$;
 
 
 --
+-- Name: bling_order_is_li_copy(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.bling_order_is_li_copy(_tenant_id uuid, _numero_loja text) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  SELECT coalesce(_numero_loja, '') <> '' AND EXISTS (
+    SELECT 1 FROM public.li_orders lo WHERE lo.tenant_id = _tenant_id AND lo.order_number = _numero_loja)
+$$;
+
+
+--
+-- Name: bling_orders_set_situacao_nome(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.bling_orders_set_situacao_nome() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  IF NEW.situacao_id IS NOT NULL THEN
+    NEW.situacao_nome := coalesce(
+      (SELECT s.nome FROM public.bling_situacoes s WHERE s.integration_id = NEW.integration_id AND s.situacao_id = NEW.situacao_id),
+      public.bling_situacao_padrao(NEW.situacao_id),
+      NEW.situacao_nome);
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: bling_situacao_padrao(bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.bling_situacao_padrao(_id bigint) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$
+  SELECT CASE _id WHEN 6 THEN 'Em aberto' WHEN 9 THEN 'Atendido' WHEN 12 THEN 'Cancelado'
+    WHEN 15 THEN 'Em andamento' WHEN 18 THEN 'Venda Agenciada' WHEN 21 THEN 'Em digitação'
+    WHEN 24 THEN 'Verificado' END
+$$;
+
+
+--
+-- Name: bling_situacoes_propagate(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.bling_situacoes_propagate() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+BEGIN
+  UPDATE public.bling_orders o SET situacao_nome = NEW.nome
+   WHERE o.integration_id = NEW.integration_id AND o.situacao_id = NEW.situacao_id
+     AND o.situacao_nome IS DISTINCT FROM NEW.nome;
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: bling_status_is_sale(uuid, bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.bling_status_is_sale(_integration_id uuid, _situacao_id bigint) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  SELECT coalesce(_situacao_id, 0) <> 12 AND NOT EXISTS (
+    SELECT 1 FROM public.bling_situacoes s
+    WHERE s.integration_id = _integration_id AND s.situacao_id = _situacao_id AND s.id_herdado = 12)
+$$;
+
+
+--
 -- Name: block_new_signups(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -265,6 +340,32 @@ BEGIN
   END IF;
   RAISE EXCEPTION 'Cadastro desativado' USING ERRCODE = 'P0001';
 END;
+$$;
+
+
+--
+-- Name: br_phone_key(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.br_phone_key(p text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'public'
+    AS $_$
+  SELECT CASE WHEN d ~ '^55[0-9]{2}[6-9][0-9]{7}$' THEN substr(d, 1, 4) || '9' || substr(d, 5) ELSE d END
+  FROM (SELECT regexp_replace(coalesce(p, ''), '\D', '', 'g') AS d) x
+$_$;
+
+
+--
+-- Name: bulk_contact_phone_key(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.bulk_contact_phone_key(p text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'public'
+    AS $$
+  SELECT public.br_phone_key(CASE WHEN d !~ '^55' AND length(d) <= 11 THEN '55' || d ELSE d END)
+  FROM (SELECT regexp_replace(regexp_replace(coalesce(p, ''), '\D', '', 'g'), '^0+', '') AS d) x
 $$;
 
 
@@ -434,6 +535,41 @@ CREATE FUNCTION public.claim_ai_buffer(p_conversation uuid DEFAULT NULL::uuid) R
   )
   SELECT c.id, c.ids FROM c JOIN u ON u.id = c.id;
 $$;
+
+
+--
+-- Name: claim_bulk_reply(uuid, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.claim_bulk_reply(_tenant_id uuid, _phone_key text, _status text, _integration_id uuid DEFAULT NULL::uuid) RETURNS TABLE(contact_id uuid, campaign_id uuid, name text, variables jsonb, reply_message text, delay_min integer, delay_max integer)
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+DECLARE r record;
+BEGIN
+  IF _status NOT IN ('sending', 'declined') THEN RAISE EXCEPTION 'status inválido'; END IF;
+  SELECT cc.id, cc.campaign_id, cc.name, cc.variables, bc.reply_message AS msg,
+         bc.reply_delay_min_seconds AS dmin, bc.reply_delay_max_seconds AS dmax,
+         (cc.reply_status IS NULL) AS fresh
+    INTO r
+    FROM campaign_contacts cc
+    JOIN bulk_campaigns bc ON bc.id = cc.campaign_id
+   WHERE cc.tenant_id = _tenant_id
+     AND public.bulk_contact_phone_key(cc.phone) = _phone_key
+     AND cc.status = 'sent'
+     AND (cc.reply_status IS NULL OR (cc.reply_status = 'sending' AND cc.replied_at < now() - interval '10 minutes'))
+     AND cc.sent_at > now() - interval '24 hours'
+     AND (_integration_id IS NULL OR cc.sent_integration_id = _integration_id)
+     AND nullif(btrim(bc.reply_message), '') IS NOT NULL
+   ORDER BY cc.sent_at DESC
+   LIMIT 1
+   FOR UPDATE OF cc SKIP LOCKED;
+  IF NOT FOUND THEN RETURN; END IF;
+
+  UPDATE campaign_contacts SET reply_status = _status, replied_at = now() WHERE id = r.id;
+  IF r.fresh THEN UPDATE bulk_campaigns SET replied_count = replied_count + 1 WHERE id = r.campaign_id; END IF;
+  RETURN QUERY SELECT r.id, r.campaign_id, r.name, r.variables, r.msg, r.dmin, r.dmax;
+END $$;
 
 
 SET default_tablespace = '';
@@ -610,6 +746,34 @@ CREATE FUNCTION public.claim_outbound_queue(p_limit integer DEFAULT 20) RETURNS 
       LIMIT greatest(1, least(coalesce(p_limit, 20), 100))
       FOR UPDATE SKIP LOCKED)
   RETURNING q.id;
+$$;
+
+
+--
+-- Name: claim_scheduled_bulk_replies(uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.claim_scheduled_bulk_replies(_campaign_id uuid, _limit integer) RETURNS TABLE(contact_id uuid, tenant_id uuid, name text, variables jsonb, reply_message text, reply_integration_id uuid, reply_phone text, reply_conversation_id uuid)
+    LANGUAGE sql
+    SET search_path TO 'public'
+    AS $$
+  WITH picked AS (
+    SELECT cc.id
+      FROM campaign_contacts cc
+     WHERE cc.campaign_id = _campaign_id
+       AND (cc.reply_status = 'scheduled'
+            OR (cc.reply_status = 'sending' AND cc.reply_integration_id IS NOT NULL
+                AND coalesce(cc.reply_claimed_at, cc.replied_at) < now() - interval '10 minutes'))
+     ORDER BY cc.replied_at
+     LIMIT greatest(1, least(_limit, 20))
+     FOR UPDATE SKIP LOCKED
+  )
+  UPDATE campaign_contacts cc
+     SET reply_status = 'sending', reply_claimed_at = now()
+    FROM picked, bulk_campaigns bc
+   WHERE cc.id = picked.id AND bc.id = cc.campaign_id
+  RETURNING cc.id, cc.tenant_id, cc.name, cc.variables, bc.reply_message,
+            cc.reply_integration_id, cc.reply_phone, cc.reply_conversation_id
 $$;
 
 
@@ -1613,6 +1777,43 @@ $$;
 
 
 --
+-- Name: get_bulk_daily_usage(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_bulk_daily_usage(_campaign_id uuid) RETURNS TABLE(sent_today integer, days_before integer)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  WITH c AS (SELECT whatsapp_integration_id AS wid FROM bulk_campaigns WHERE id = _campaign_id),
+  today AS (SELECT (now() AT TIME ZONE 'America/Sao_Paulo')::date AS d)
+  SELECT
+    (SELECT count(*)::int FROM campaign_contacts cc JOIN bulk_campaigns bc ON bc.id = cc.campaign_id, c, today
+      WHERE bc.whatsapp_integration_id = c.wid AND cc.status = 'sent'
+        AND cc.sent_at >= (today.d::timestamp AT TIME ZONE 'America/Sao_Paulo')),
+    (SELECT count(DISTINCT (cc.sent_at AT TIME ZONE 'America/Sao_Paulo')::date)::int FROM campaign_contacts cc, today
+      WHERE cc.campaign_id = _campaign_id AND cc.status = 'sent'
+        AND cc.sent_at < (today.d::timestamp AT TIME ZONE 'America/Sao_Paulo'))
+$$;
+
+
+--
+-- Name: get_bulk_daily_usage(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_bulk_daily_usage(_campaign_id uuid, _integration_id uuid) RETURNS TABLE(sent_today integer, days_before integer)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  WITH today AS (SELECT ((now() AT TIME ZONE 'America/Sao_Paulo')::date::timestamp AT TIME ZONE 'America/Sao_Paulo') AS t0)
+  SELECT
+    (SELECT count(*)::int FROM campaign_contacts cc, today
+      WHERE cc.sent_integration_id = _integration_id AND cc.status = 'sent' AND cc.sent_at >= today.t0),
+    (SELECT count(DISTINCT (cc.sent_at AT TIME ZONE 'America/Sao_Paulo')::date)::int FROM campaign_contacts cc, today
+      WHERE cc.campaign_id = _campaign_id AND cc.status = 'sent' AND cc.sent_at < today.t0)
+$$;
+
+
+--
 -- Name: get_cashback_statement(text, text, integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1669,6 +1870,86 @@ $$;
 
 
 --
+-- Name: get_catalog_products(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_catalog_products(p_integration_id uuid) RETURNS TABLE(id uuid, name text, price numeric, stock numeric, on_site boolean, sku text, images text[], created_at timestamp without time zone, variants jsonb)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $_$
+  WITH base AS (
+    SELECT p.id, p.name, p.sku, p.image_url, p.active, p.loja_integrada_product_id, p.raw_json,
+           COALESCE(p.raw_json->>'tipo', 'normal') AS tipo,
+           substring(p.raw_json->>'pai' FROM '(\d+)$')::bigint AS pai_id,
+           COALESCE(NULLIF(p.promotional_price, 0), p.price) AS eff_price,
+           GREATEST(COALESCE((p.raw_json->>'estoque_quantidade')::numeric, p.stock, 0), 0) AS qty,
+           NULLIF(p.raw_json->>'data_criacao', '')::timestamp AS created_at
+      FROM public.li_products p
+     WHERE p.integration_id = p_integration_id
+  ),
+  kid_rows AS (
+    SELECT k.pai_id, k.name, k.qty, k.eff_price,
+           (SELECT jsonb_object_agg(g.grade_name, g.name)
+              FROM jsonb_array_elements_text(COALESCE(k.raw_json->'variacoes', '[]'::jsonb)) v
+              JOIN public.li_grade_variations g
+                ON g.integration_id = p_integration_id
+               AND g.variation_id = substring(v FROM '(\d+)$')::bigint) AS attrs
+      FROM base k
+     WHERE k.tipo = 'atributo_opcao' AND k.active AND k.qty > 0
+  ),
+  kids AS (
+    SELECT pai_id,
+           jsonb_agg(jsonb_build_object('name', name, 'attrs', COALESCE(attrs, '{}'::jsonb), 'stock', qty, 'price', eff_price) ORDER BY name) AS variants,
+           sum(qty) AS stock,
+           min(eff_price) AS min_price
+      FROM kid_rows
+     GROUP BY pai_id
+  ),
+  pics AS (
+    -- igual a liImageList do front: principal (original pelo caminho) e as demais na ordem da loja, sem repetir, ate 10
+    SELECT b.id,
+           (SELECT array_agg(u ORDER BY ord) FROM (
+              SELECT DISTINCT ON (u) u, ord FROM (
+                SELECT 0 AS ord,
+                       CASE WHEN b.raw_json->'imagem_principal'->>'caminho' IS NOT NULL
+                            THEN 'https://cdn.awsli.com.br/' || (b.raw_json->'imagem_principal'->>'caminho')
+                            ELSE regexp_replace(COALESCE(b.raw_json->'imagem_principal'->>'grande', b.image_url), '^(https?://cdn\.awsli\.com\.br)/\d+x\d+/', '\1/', 'i')
+                       END AS u
+                UNION ALL
+                SELECT 1 + COALESCE((im->>'posicao')::int, 0),
+                       CASE WHEN im->>'caminho' IS NOT NULL THEN 'https://cdn.awsli.com.br/' || (im->>'caminho')
+                            ELSE regexp_replace(im->>'grande', '^(https?://cdn\.awsli\.com\.br)/\d+x\d+/', '\1/', 'i') END
+                  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(b.raw_json->'imagens') = 'array' THEN b.raw_json->'imagens' ELSE '[]'::jsonb END) im
+              ) x WHERE u IS NOT NULL ORDER BY u, ord
+            ) y) AS images
+      FROM base b
+     WHERE b.tipo <> 'atributo_opcao' OR (b.active AND b.qty > 0)
+  ),
+  parents AS (
+    SELECT b.id, b.name, COALESCE(b.eff_price, k.min_price) AS price,
+           CASE WHEN b.tipo = 'atributo' THEN COALESCE(k.stock, 0) ELSE b.qty END AS stock,
+           b.active AS on_site, b.sku, pc.images[1:10], b.created_at,
+           COALESCE(k.variants, '[]'::jsonb) AS variants
+      FROM base b
+      LEFT JOIN kids k ON b.tipo = 'atributo' AND k.pai_id = b.loja_integrada_product_id
+      LEFT JOIN pics pc ON pc.id = b.id
+     WHERE b.tipo <> 'atributo_opcao'
+       AND (b.active OR (b.tipo = 'atributo' AND k.stock > 0) OR (b.tipo <> 'atributo' AND b.qty > 0))
+  ),
+  orphans AS (
+    SELECT b.id, b.name, b.eff_price, b.qty, true, b.sku, pc.images[1:10], b.created_at, '[]'::jsonb
+      FROM base b
+      LEFT JOIN pics pc ON pc.id = b.id
+     WHERE b.tipo = 'atributo_opcao' AND b.active AND b.qty > 0
+       AND NOT EXISTS (SELECT 1 FROM base p WHERE p.tipo <> 'atributo_opcao' AND p.loja_integrada_product_id = b.pai_id)
+  )
+  SELECT * FROM parents
+  UNION ALL
+  SELECT * FROM orphans;
+$_$;
+
+
+--
 -- Name: get_catalog_summary(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1718,7 +1999,8 @@ BEGIN
     WHERE EXISTS (SELECT 1 FROM public.email_suppression_list s WHERE s.tenant_id = p_tenant_id AND lower(s.email) = e AND s.reason IN ('unsubscribed', 'bounced', 'complained', 'invalid', 'blocked'))
   UNION ALL
   SELECT ph, 'blocked'::text FROM unnest(v_phones) ph
-    WHERE EXISTS (SELECT 1 FROM public.contact_blocks b WHERE b.tenant_id = p_tenant_id AND regexp_replace(b.phone_e164, '\D', '', 'g') = ph)
+    WHERE EXISTS (SELECT 1 FROM public.contact_blocks b WHERE b.tenant_id = p_tenant_id AND public.br_phone_key(b.phone_e164) = public.br_phone_key(ph)
+                    AND NOT (p_purpose = 'order_status' AND b.source = 'optout'))
   UNION ALL
   SELECT k, 'daily_cap'::text FROM unnest(v_emails || v_phones) k
     WHERE v_enabled AND NOT v_exempt
@@ -1848,15 +2130,18 @@ CREATE FUNCTION public.get_dashboard_health(_tenant_id uuid) RETURNS jsonb
     SET search_path TO 'public'
     AS $$
 DECLARE
-  d jsonb; v_rpc numeric; v_direct numeric; v_rfm date; v_unknown bigint; v_seg int;
+  d jsonb; v_rpc numeric; v_direct numeric; v_rfm date; v_unknown bigint;
 BEGIN
   IF NOT public.caller_has_tenant(_tenant_id) THEN RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501'; END IF;
   d := public.get_dashboard_stats(_tenant_id);
   v_rpc := COALESCE((d->>'total_revenue_this_month')::numeric, 0);
-  -- conferência direta (sem passar pelo RPC): receita do mês = LI com status de venda + Bling
+  -- conferência direta (sem passar pelo RPC): LI com status de venda + Bling sem cancelados e sem cópia de pedido da LI
   SELECT COALESCE(SUM((totals_json->>'total')::numeric), 0) INTO v_direct FROM li_orders
     WHERE tenant_id = _tenant_id AND public.li_status_is_sale(status_name) AND created_at_remote >= date_trunc('month', now());
-  v_direct := v_direct + COALESCE((SELECT SUM(valor_total) FROM bling_orders WHERE tenant_id = _tenant_id AND data_criacao >= date_trunc('month', now())), 0);
+  v_direct := v_direct + COALESCE((SELECT SUM(valor_total) FROM bling_orders
+    WHERE tenant_id = _tenant_id AND data_criacao >= date_trunc('month', now())
+      AND public.bling_status_is_sale(integration_id, situacao_id)
+      AND NOT public.bling_order_is_li_copy(tenant_id, numero_loja)), 0);
   SELECT MAX(reference_date) INTO v_rfm FROM customer_rfm_snapshots
     WHERE integration_id IN (SELECT id FROM integrations WHERE tenant_id = _tenant_id);
   SELECT COUNT(*) INTO v_unknown FROM messages
@@ -1941,7 +2226,9 @@ BEGIN
   INTO _bling_revenue_this_month, _bling_orders_this_month
   FROM bling_orders
   WHERE tenant_id = _tenant_id
-    AND data_criacao >= _start_this_month;
+    AND data_criacao >= _start_this_month
+    AND public.bling_status_is_sale(integration_id, situacao_id)
+    AND NOT public.bling_order_is_li_copy(tenant_id, numero_loja);
 
   -- Bling Revenue last month
   SELECT COALESCE(SUM(valor_total), 0)
@@ -1949,7 +2236,9 @@ BEGIN
   FROM bling_orders
   WHERE tenant_id = _tenant_id
     AND data_criacao >= _start_last_month
-    AND data_criacao < _end_last_month;
+    AND data_criacao < _end_last_month
+    AND public.bling_status_is_sale(integration_id, situacao_id)
+    AND NOT public.bling_order_is_li_copy(tenant_id, numero_loja);
 
   _total_revenue_this_month := _li_revenue_this_month + _bling_revenue_this_month;
   _total_orders_this_month := _li_orders_this_month + _bling_orders_this_month;
@@ -2015,6 +2304,8 @@ BEGIN
       FROM bling_orders
       WHERE tenant_id = _tenant_id
         AND data_criacao >= _30d_ago
+        AND public.bling_status_is_sale(integration_id, situacao_id)
+    AND NOT public.bling_order_is_li_copy(tenant_id, numero_loja)
       GROUP BY day
     ) bl ON bl.day = d::date
   ) r;
@@ -2044,6 +2335,8 @@ BEGIN
         JOIN bling_orders bo ON bo.id = boi.order_id
         WHERE boi.tenant_id = _tenant_id
           AND bo.data_criacao >= _start_this_month
+          AND public.bling_status_is_sale(bo.integration_id, bo.situacao_id)
+          AND NOT public.bling_order_is_li_copy(bo.tenant_id, bo.numero_loja)
         UNION ALL
         SELECT oi.name, COALESCE(oi.qty, 0), COALESCE(oi.price, 0) * COALESCE(oi.qty, 0)
         FROM li_order_items oi
@@ -2069,6 +2362,8 @@ BEGIN
         JOIN bling_orders bo ON bo.id = boi.order_id
         WHERE boi.tenant_id = _tenant_id
           AND bo.data_criacao >= _30d_ago
+          AND public.bling_status_is_sale(bo.integration_id, bo.situacao_id)
+          AND NOT public.bling_order_is_li_copy(bo.tenant_id, bo.numero_loja)
         UNION ALL
         SELECT oi.name, COALESCE(oi.qty, 0), COALESCE(oi.price, 0) * COALESCE(oi.qty, 0)
         FROM li_order_items oi
@@ -2330,8 +2625,9 @@ CREATE FUNCTION public.get_li_parent_products() RETURNS TABLE(id uuid, name text
    AND c.raw_json->>'pai' = '/api/v1/produto/' || p.loja_integrada_product_id
   WHERE p.raw_json->>'tipo' IN ('atributo', 'normal')
     AND COALESCE((p.raw_json->>'removido')::boolean, false) = false
+    AND COALESCE((p.raw_json->>'ativo')::boolean, p.active, false)
   GROUP BY p.id
-  HAVING count(c.id) > 0 OR (p.raw_json->>'tipo' = 'normal' AND p.active)
+  HAVING count(c.id) > 0 OR p.raw_json->>'tipo' = 'normal'
   ORDER BY p.name;
 $$;
 
@@ -2445,6 +2741,234 @@ BEGIN
   FROM t FULL JOIN c ON c.purpose = t.purpose
   ORDER BY 2 DESC, 1;
 END;
+$$;
+
+
+--
+-- Name: get_missing_li_grade_variations(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_missing_li_grade_variations(p_integration_id uuid) RETURNS TABLE(grade_id bigint, variation_id bigint)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $_$
+  SELECT DISTINCT substring(v FROM 'grade/(\d+)/')::bigint, substring(v FROM '(\d+)$')::bigint
+    FROM public.li_products p, jsonb_array_elements_text(COALESCE(p.raw_json->'variacoes', '[]'::jsonb)) v
+   WHERE p.integration_id = p_integration_id
+     AND (p.active OR COALESCE((p.raw_json->>'estoque_quantidade')::numeric, 0) > 0)
+     AND v ~ 'grade/\d+/variacao/\d+$'
+     AND NOT EXISTS (SELECT 1 FROM public.li_grade_variations g
+                      WHERE g.integration_id = p_integration_id AND g.variation_id = substring(v FROM '(\d+)$')::bigint);
+$_$;
+
+
+--
+-- Name: get_profit_report(uuid, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_profit_report(_tenant_id uuid, _month date DEFAULT NULL::date) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    SET "TimeZone" TO 'America/Sao_Paulo'
+    AS $$
+DECLARE
+  _m date := date_trunc('month', coalesce(_month, current_date))::date;
+  _from date := (date_trunc('month', coalesce(_month, current_date)) - interval '5 months')::date;
+  _to date := (date_trunc('month', coalesce(_month, current_date)) + interval '1 month')::date;
+  _now_m date := date_trunc('month', current_date)::date;
+  _days int := extract(day FROM (date_trunc('month', coalesce(_month, current_date)) + interval '1 month' - interval '1 day'))::int;
+  _result jsonb;
+BEGIN
+  IF NOT (public.caller_is_trusted() OR public.is_tenant_admin(auth.uid(), _tenant_id)) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  WITH lines AS MATERIALIZED (
+    SELECT l.*, date_trunc('month', l.ordered_at)::date AS m
+    FROM public.profit_order_lines(_tenant_id, _from::timestamptz, _to::timestamptz) l
+  ),
+  months AS (
+    SELECT gs::date AS m FROM generate_series(_from::timestamp, _m::timestamp, interval '1 month') gs
+  ),
+  fixed_m AS (
+    SELECT mo.m, coalesce(sum(f.amount), 0) AS fixed_costs
+    FROM months mo
+    LEFT JOIN public.profit_fixed_costs f
+      ON f.tenant_id = _tenant_id AND f.starts_on <= mo.m AND (f.ends_on IS NULL OR f.ends_on >= mo.m)
+    GROUP BY mo.m
+  ),
+  agg AS (
+    SELECT mo.m,
+           count(l.order_id) AS orders,
+           coalesce(sum(l.revenue), 0) AS revenue,
+           coalesce(sum(l.products_gross), 0) AS products_gross,
+           coalesce(sum(l.shipping_charged), 0) AS shipping_charged,
+           coalesce(sum(l.discount), 0) AS discount,
+           coalesce(sum(l.tax), 0) AS tax,
+           coalesce(sum(l.product_cost), 0) AS product_cost,
+           coalesce(sum(l.payment_fee), 0) AS payment_fees,
+           coalesce(sum(l.shipping_cost), 0) AS shipping_cost,
+           coalesce(sum(l.platform_fee), 0) AS platform_fees,
+           coalesce(sum(l.packaging), 0) AS packaging
+    FROM months mo
+    LEFT JOIN lines l ON l.m = mo.m
+    GROUP BY mo.m
+  ),
+  month_rows AS (
+    SELECT a.m, v.variable_costs, fx.fixed_costs, jsonb_build_object(
+      'month', a.m,
+      'orders', a.orders,
+      'revenue', round(a.revenue, 2),
+      'products_gross', round(a.products_gross, 2),
+      'shipping_charged', round(a.shipping_charged, 2),
+      'discount', round(a.discount, 2),
+      'tax', round(a.tax, 2),
+      'product_cost', round(a.product_cost, 2),
+      'payment_fees', round(a.payment_fees, 2),
+      'shipping_cost', round(a.shipping_cost, 2),
+      'platform_fees', round(a.platform_fees, 2),
+      'packaging', round(a.packaging, 2),
+      'variable_costs', round(v.variable_costs, 2),
+      'contribution', round(a.revenue - v.variable_costs, 2),
+      'fixed_costs', round(fx.fixed_costs, 2),
+      'net_profit', round(a.revenue - v.variable_costs - fx.fixed_costs, 2)
+    ) AS j
+    FROM agg a
+    JOIN fixed_m fx ON fx.m = a.m
+    CROSS JOIN LATERAL (
+      SELECT a.tax + a.product_cost + a.payment_fees + a.shipping_cost + a.platform_fees + a.packaging AS variable_costs
+    ) v
+  ),
+  pm_seen AS (
+    SELECT l.source, l.payment_code AS code, max(l.payment_name) AS name, count(*) AS orders,
+           sum(l.revenue) AS revenue, sum(l.payment_fee) AS fee, max(l.installments) AS max_inst
+    FROM lines l WHERE l.payment_code IS NOT NULL
+    GROUP BY l.source, l.payment_code
+  ),
+  pm AS (
+    SELECT coalesce(s.source, r.source) AS source, coalesce(s.code, r.method_code) AS code,
+           coalesce(s.name, r.method_name, r.method_code) AS name,
+           coalesce(s.orders, 0) AS orders, coalesce(s.revenue, 0) AS revenue, coalesce(s.fee, 0) AS fee,
+           coalesce(s.max_inst, 1) AS max_inst,
+           r.id AS rule_id, r.fee_percent, r.fee_fixed, r.installment_percent
+    FROM pm_seen s
+    FULL JOIN (SELECT * FROM public.profit_payment_fees WHERE tenant_id = _tenant_id) r
+      ON r.source = s.source AND r.method_code = s.code
+  ),
+  sm_seen AS (
+    SELECT l.source, l.shipping_code AS code,
+           coalesce(max(l.shipping_name) FILTER (WHERE l.shipping_name NOT LIKE '%(frete grátis)'), max(l.shipping_name)) AS name,
+           count(*) AS orders,
+           sum(l.shipping_charged) AS charged, sum(l.shipping_cost) AS cost,
+           count(*) FILTER (WHERE l.shipping_charged = 0) AS free_orders,
+           count(*) FILTER (WHERE l.shipping_basis = 'melhor_envio') AS me_orders
+    FROM lines l WHERE l.shipping_code IS NOT NULL
+    GROUP BY l.source, l.shipping_code
+  ),
+  sm AS (
+    SELECT coalesce(s.source, r.source) AS source, coalesce(s.code, r.method_code) AS code,
+           coalesce(s.name, r.method_name, r.method_code) AS name,
+           coalesce(s.orders, 0) AS orders, coalesce(s.charged, 0) AS charged, coalesce(s.cost, 0) AS cost,
+           coalesce(s.free_orders, 0) AS free_orders, coalesce(s.me_orders, 0) AS me_orders,
+           r.cost_per_shipment AS rule_cost
+    FROM sm_seen s
+    FULL JOIN (SELECT * FROM public.profit_shipping_costs WHERE tenant_id = _tenant_id) r
+      ON r.source = s.source AND r.method_code = s.code
+  ),
+  -- Itens vendidos no mês sem custo (mesma regra de custo de profit_order_lines): o que cadastrar na loja/Bling.
+  missing AS (
+    SELECT x.source, x.name, x.sku, sum(x.qty) AS qty, count(DISTINCT x.order_id) AS orders
+    FROM (
+      SELECT 'li'::text AS source, i.name, i.sku, i.qty::numeric AS qty, o.id AS order_id
+      FROM public.li_orders o
+      JOIN public.li_order_items i ON i.order_id = o.id
+      LEFT JOIN public.li_products p
+        ON p.integration_id = o.integration_id AND p.loja_integrada_product_id = i.loja_integrada_product_id
+      WHERE o.tenant_id = _tenant_id AND o.created_at_remote >= _m AND o.created_at_remote < _to
+        AND public.li_status_is_sale(o.status_name)
+        AND coalesce(nullif(nullif(i.raw_json->>'preco_custo', '')::numeric, 0), nullif(p.cost_price, 0)) IS NULL
+      UNION ALL
+      SELECT 'bling'::text, i.produto_nome, i.sku, coalesce(i.quantidade, 0), o.id
+      FROM public.bling_orders o
+      JOIN public.bling_order_items i ON i.order_id = o.id
+      LEFT JOIN public.bling_products p ON p.integration_id = o.integration_id AND p.bling_id = i.produto_id
+      WHERE o.tenant_id = _tenant_id AND o.data_criacao >= _m AND o.data_criacao < _to
+        AND public.bling_status_is_sale(o.integration_id, o.situacao_id)
+        AND NOT public.bling_order_is_li_copy(o.tenant_id, o.numero_loja)
+        AND coalesce(nullif(i.preco_custo, 0), nullif(p.preco_custo, 0)) IS NULL
+    ) x
+    GROUP BY x.source, x.name, x.sku
+  )
+  SELECT jsonb_build_object(
+    'month', _m,
+    'today', current_date,
+    'days_in_month', _days,
+    'days_elapsed', CASE WHEN _m = _now_m THEN extract(day FROM current_date)::int WHEN _m > _now_m THEN 0 ELSE _days END,
+    'settings', (
+      SELECT jsonb_build_object(
+        'tax_percent', coalesce(s.tax_percent, 0), 'platform_fee_percent', coalesce(s.platform_fee_percent, 0),
+        'packaging_cost', coalesce(s.packaging_cost, 0), 'free_shipping_cost', coalesce(s.free_shipping_cost, 0),
+        'updated_at', s.updated_at)
+      FROM (SELECT 1) AS one LEFT JOIN public.profit_settings s ON s.tenant_id = _tenant_id),
+    'months', (SELECT jsonb_agg(mr.j ORDER BY mr.m) FROM month_rows mr),
+    'fixed_costs', (
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'id', f.id, 'name', f.name, 'category', f.category, 'amount', f.amount, 'recurring', f.recurring,
+        'starts_on', f.starts_on, 'ends_on', f.ends_on) ORDER BY f.amount DESC, f.name), '[]'::jsonb)
+      FROM public.profit_fixed_costs f
+      WHERE f.tenant_id = _tenant_id AND f.starts_on <= _m AND (f.ends_on IS NULL OR f.ends_on >= _m)),
+    'payment_methods', (
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'source', pm.source, 'code', pm.code, 'name', pm.name, 'orders', pm.orders,
+        'revenue', round(pm.revenue, 2), 'fee', round(pm.fee, 2), 'max_installments', pm.max_inst,
+        'rule', CASE WHEN pm.rule_id IS NULL THEN NULL ELSE jsonb_build_object(
+          'fee_percent', pm.fee_percent, 'fee_fixed', pm.fee_fixed, 'installment_percent', pm.installment_percent) END,
+        'bling_default', (
+          SELECT jsonb_build_object('fee_percent', bf.taxa_aliquota, 'fee_fixed', bf.taxa_valor)
+          FROM public.bling_formas_pagamento bf
+          WHERE pm.source = 'bling' AND bf.tenant_id = _tenant_id AND bf.forma_id::text = pm.code
+            AND (bf.taxa_aliquota > 0 OR bf.taxa_valor > 0)
+          LIMIT 1)
+      ) ORDER BY pm.orders DESC, pm.name), '[]'::jsonb)
+      FROM pm),
+    'shipping_methods', (
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'source', sm.source, 'code', sm.code, 'name', sm.name, 'orders', sm.orders,
+        'charged', round(sm.charged, 2), 'cost', round(sm.cost, 2), 'free_orders', sm.free_orders,
+        'me_orders', sm.me_orders, 'rule_cost', sm.rule_cost
+      ) ORDER BY sm.orders DESC, sm.name), '[]'::jsonb)
+      FROM sm),
+    'orders', (
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'source', x.source, 'id', x.order_id, 'number', x.order_number, 'date', x.ordered_at, 'status', x.status,
+        'customer', x.customer, 'revenue', x.revenue, 'product_cost', round(x.product_cost, 2),
+        'payment_fee', x.payment_fee, 'shipping_cost', x.shipping_cost, 'platform_fee', x.platform_fee,
+        'tax', x.tax, 'packaging', x.packaging, 'profit', x.profit,
+        'items', x.items, 'items_without_cost', x.items_without_cost,
+        'payment_name', x.payment_name, 'installments', x.installments,
+        'interest_paid_by_customer', x.interest_paid_by_customer, 'payment_configured', x.payment_configured,
+        'shipping_name', x.shipping_name, 'shipping_basis', x.shipping_basis
+      ) ORDER BY x.ordered_at DESC), '[]'::jsonb)
+      FROM (SELECT * FROM lines WHERE m = _m ORDER BY ordered_at DESC LIMIT 400) x),
+    'orders_total', (SELECT count(*) FROM lines WHERE m = _m),
+    'missing_cost_products', (
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'source', mi.source, 'name', mi.name, 'sku', mi.sku, 'qty', mi.qty, 'orders', mi.orders
+      ) ORDER BY mi.qty DESC, mi.name), '[]'::jsonb)
+      FROM (SELECT * FROM missing ORDER BY qty DESC, name LIMIT 30) mi),
+    'coverage', (
+      SELECT jsonb_build_object(
+        'items', coalesce(sum(l.items), 0),
+        'items_without_cost', coalesce(sum(l.items_without_cost), 0),
+        'orders_without_cost', count(*) FILTER (WHERE l.items_without_cost > 0),
+        'revenue_without_cost', round(coalesce(sum(l.revenue) FILTER (WHERE l.items_without_cost > 0), 0), 2),
+        'orders_payment_unconfigured', count(*) FILTER (WHERE NOT l.payment_configured),
+        'orders_free_shipping_estimated', count(*) FILTER (WHERE l.shipping_basis = 'frete_gratis'))
+      FROM lines l WHERE l.m = _m)
+  ) INTO _result;
+
+  RETURN _result;
+END
 $$;
 
 
@@ -2575,6 +3099,38 @@ CREATE FUNCTION public.get_rfm_audience_li_customers(p_tenant_id uuid, p_audienc
   SELECT DISTINCT ON (c.loja_integrada_customer_id) c.loja_integrada_customer_id::bigint, lower(btrim(c.email)), c.raw_json->'grupo'->>'nome'
   FROM matched m JOIN public.li_customers c ON c.id = m.id
 $_$;
+
+
+--
+-- Name: get_rfm_history(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_rfm_history(p_integration_id uuid) RETURNS TABLE(reference_date date, segment_name text, total bigint)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  SELECT h.reference_date, h.segment_name, h.customers::bigint
+  FROM public.rfm_history_daily h
+  WHERE h.integration_id = p_integration_id
+  ORDER BY h.reference_date;
+$$;
+
+
+--
+-- Name: get_rfm_migration(uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_rfm_migration(p_integration_id uuid, p_days integer DEFAULT 30) RETURNS TABLE(from_segment text, to_segment text, customers bigint, revenue numeric)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  SELECT c.from_segment, c.to_segment, count(*)::bigint, COALESCE(sum(c.revenue_total), 0)
+  FROM public.rfm_segment_changes c
+  WHERE c.integration_id = p_integration_id
+    AND c.changed_on >= (now() AT TIME ZONE 'America/Sao_Paulo')::date - p_days
+  GROUP BY c.from_segment, c.to_segment
+  ORDER BY count(*) DESC;
+$$;
 
 
 --
@@ -3600,6 +4156,232 @@ $$;
 
 
 --
+-- Name: profit_li_payment_label(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.profit_li_payment_label(_tipo text, _nome text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'public'
+    AS $$
+  SELECT CASE
+    WHEN _tipo IN ('creditCard', 'instantPayment', 'bankInvoice') THEN
+      CASE _tipo WHEN 'creditCard' THEN 'Cartão de crédito' WHEN 'instantPayment' THEN 'Pix' ELSE 'Boleto' END
+      || coalesce(' (' || nullif(btrim(regexp_replace(coalesce(_nome, ''), 'cart[aã]o|boleto( banc[aá]rio)?|pix', '', 'gi')), '') || ')', '')
+    WHEN coalesce(_tipo, '') ~* 'entrega' OR coalesce(_nome, '') ~* 'entrega' THEN 'Pagamento na entrega'
+    ELSE coalesce(nullif(btrim(_nome), ''), nullif(btrim(_tipo), ''), 'Outra forma')
+  END
+$$;
+
+
+--
+-- Name: profit_order_lines(uuid, timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.profit_order_lines(_tenant_id uuid, _from timestamp with time zone, _to timestamp with time zone) RETURNS TABLE(source text, order_id uuid, order_number text, ordered_at timestamp with time zone, status text, customer text, revenue numeric, products_gross numeric, shipping_charged numeric, discount numeric, product_cost numeric, items integer, items_without_cost integer, payment_code text, payment_name text, installments integer, interest_paid_by_customer boolean, payment_fee numeric, payment_configured boolean, shipping_code text, shipping_name text, shipping_cost numeric, shipping_basis text, platform_fee numeric, tax numeric, packaging numeric, profit numeric)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    SET "TimeZone" TO 'America/Sao_Paulo'
+    AS $$
+WITH cfg AS (
+  SELECT coalesce(s.tax_percent, 0) AS tax_pct, coalesce(s.platform_fee_percent, 0) AS plat_pct,
+         coalesce(s.packaging_cost, 0) AS pack, coalesce(s.free_shipping_cost, 0) AS free_cost
+  FROM (SELECT 1) AS one
+  LEFT JOIN public.profit_settings s ON s.tenant_id = _tenant_id
+),
+li AS (
+  SELECT o.id, o.integration_id, o.order_number, o.created_at_remote AS at, o.status_name,
+         coalesce(nullif(o.raw_json->>'cliente_nome', ''), o.raw_json->'cliente'->>'nome') AS customer,
+         coalesce((o.totals_json->>'total')::numeric, 0) AS revenue,
+         coalesce((o.totals_json->>'subtotal')::numeric, 0) AS subtotal,
+         coalesce((o.totals_json->>'shipping')::numeric, 0) AS ship_charged,
+         coalesce((o.totals_json->>'discount')::numeric, 0) AS discount,
+         CASE WHEN jsonb_typeof(o.raw_json->'pagamentos') = 'array' THEN o.raw_json->'pagamentos'->0 END AS pay,
+         CASE WHEN jsonb_typeof(o.raw_json->'envios') = 'array' THEN o.raw_json->'envios'->0 END AS env
+  FROM public.li_orders o
+  WHERE o.tenant_id = _tenant_id
+    AND o.created_at_remote >= _from AND o.created_at_remote < _to
+    AND public.li_status_is_sale(o.status_name)
+),
+li_items AS (
+  SELECT i.order_id,
+         sum(i.qty * coalesce(c.unit_cost, 0)) AS cost,
+         count(*)::int AS items,
+         (count(*) FILTER (WHERE c.unit_cost IS NULL))::int AS missing
+  FROM li
+  JOIN public.li_order_items i ON i.order_id = li.id
+  LEFT JOIN public.li_products p
+    ON p.integration_id = li.integration_id AND p.loja_integrada_product_id = i.loja_integrada_product_id
+  CROSS JOIN LATERAL (
+    SELECT coalesce(nullif(nullif(i.raw_json->>'preco_custo', '')::numeric, 0), nullif(p.cost_price, 0)) AS unit_cost
+  ) c
+  GROUP BY i.order_id
+),
+li_base AS (
+  SELECT li.*,
+    CASE WHEN li.pay IS NULL THEN NULL
+         ELSE coalesce(nullif(li.pay->'forma_pagamento'->>'codigo', ''), nullif(li.pay->>'pagamento_tipo', ''), 'desconhecido')
+    END AS pay_code,
+    public.profit_li_payment_label(li.pay->>'pagamento_tipo', li.pay->'forma_pagamento'->>'nome') AS pay_name,
+    greatest(coalesce(nullif(li.pay->'parcelamento'->>'numero_parcelas', '')::int, 1), 1) AS inst,
+    coalesce(nullif(li.pay->>'valor', '')::numeric, li.revenue) > li.revenue + 0.01 AS interest_customer,
+    coalesce(nullif(li.env->'forma_envio'->>'code', ''), nullif(li.env->'forma_envio'->>'nome', '')) AS ship_code,
+    -- No frete grátis a LI troca o `tipo` (transportadora) por "Frete Grátis".
+    CASE WHEN coalesce(li.env->'forma_envio'->>'tipo', '') ~* 'gr[aá]tis'
+         THEN nullif(li.env->'forma_envio'->>'nome', '') || ' (frete grátis)'
+         ELSE nullif(concat_ws(' · ', nullif(li.env->'forma_envio'->>'nome', ''),
+                CASE WHEN li.env->'forma_envio'->>'tipo' IS DISTINCT FROM li.env->'forma_envio'->>'nome'
+                     THEN nullif(li.env->'forma_envio'->>'tipo', '') END), '')
+    END AS ship_name,
+    -- Etiqueta do Melhor Envio: pelo vínculo (li_order_id) ou, sem vínculo, pelo número do pedido na etiqueta
+    -- (a loja compra etiqueta no ME até para pedido com checkout Enviali; nem toda etiqueta recente está vinculada).
+    (SELECT sum(m.price) FROM public.me_shipments m
+      WHERE (m.li_order_id = li.id
+             OR (m.li_order_id IS NULL AND m.bling_order_id IS NULL AND m.tenant_id = _tenant_id
+                 AND m.external_order_number = li.order_number))
+        AND coalesce(m.status, '') NOT IN ('canceled', 'expired') AND m.price > 0) AS me_cost
+  FROM li
+),
+li_lines AS (
+  SELECT 'li'::text AS source, b.id AS order_id, b.order_number, b.at AS ordered_at, b.status_name AS status, b.customer,
+         b.revenue, b.subtotal AS products_gross, b.ship_charged AS shipping_charged, b.discount,
+         coalesce(it.cost, 0) AS product_cost, coalesce(it.items, 0) AS items,
+         CASE WHEN it.order_id IS NULL THEN 1 ELSE it.missing END AS items_without_cost,
+         b.pay_code AS payment_code, b.pay_name AS payment_name, b.inst AS installments,
+         b.interest_customer AS interest_paid_by_customer,
+         CASE WHEN b.pay_code IS NULL THEN 0
+              ELSE round(b.revenue * (coalesce(pf.fee_percent, 0)
+                     + CASE WHEN b.inst > 1 AND NOT b.interest_customer
+                            THEN coalesce(pf.installment_percent, 0) * (b.inst - 1) ELSE 0 END) / 100
+                     + coalesce(pf.fee_fixed, 0), 2)
+         END AS payment_fee,
+         (b.pay_code IS NULL OR pf.id IS NOT NULL) AS payment_configured,
+         b.ship_code AS shipping_code, b.ship_name AS shipping_name,
+         CASE WHEN b.me_cost IS NOT NULL THEN b.me_cost
+              WHEN sc.id IS NOT NULL THEN sc.cost_per_shipment
+              WHEN coalesce(b.ship_code, '') ~* 'retir' OR coalesce(b.ship_name, '') ~* 'retir' THEN 0
+              WHEN b.ship_charged > 0 THEN b.ship_charged
+              WHEN b.ship_code IS NULL THEN 0
+              ELSE cfg.free_cost
+         END AS shipping_cost,
+         CASE WHEN b.me_cost IS NOT NULL THEN 'melhor_envio'
+              WHEN sc.id IS NOT NULL THEN 'custo_informado'
+              WHEN coalesce(b.ship_code, '') ~* 'retir' OR coalesce(b.ship_name, '') ~* 'retir' THEN 'retirada'
+              WHEN b.ship_charged > 0 THEN 'cobrado'
+              WHEN b.ship_code IS NULL THEN 'sem_frete'
+              ELSE 'frete_gratis'
+         END AS shipping_basis,
+         round(b.revenue * cfg.plat_pct / 100, 2) AS platform_fee,
+         round(b.revenue * cfg.tax_pct / 100, 2) AS tax,
+         cfg.pack AS packaging
+  FROM li_base b
+  CROSS JOIN cfg
+  LEFT JOIN li_items it ON it.order_id = b.id
+  LEFT JOIN public.profit_payment_fees pf
+    ON pf.tenant_id = _tenant_id AND pf.source = 'li' AND pf.method_code = b.pay_code
+  LEFT JOIN public.profit_shipping_costs sc
+    ON sc.tenant_id = _tenant_id AND sc.source = 'li' AND sc.method_code = b.ship_code
+),
+bl AS (
+  SELECT o.id, o.integration_id, o.numero, o.data_criacao AS at, o.situacao_nome, o.cliente_nome,
+         coalesce(o.valor_total, 0) AS revenue,
+         coalesce(nullif(o.valor_produtos, 0), o.valor_total, 0) AS subtotal,
+         coalesce(o.valor_frete, 0) AS ship_charged,
+         coalesce(o.valor_desconto, 0) AS discount,
+         coalesce(o.taxa_comissao, 0) AS commission,
+         coalesce(o.custo_frete, 0) AS bling_ship_cost,
+         CASE WHEN jsonb_typeof(o.parcelas) = 'array' THEN o.parcelas ELSE '[]'::jsonb END AS parcelas,
+         coalesce(nullif(o.transportador_nome, ''), nullif(o.forma_envio, '')) AS ship_code
+  FROM public.bling_orders o
+  WHERE o.tenant_id = _tenant_id
+    AND o.data_criacao >= _from AND o.data_criacao < _to
+    AND public.bling_status_is_sale(o.integration_id, o.situacao_id)
+    AND NOT public.bling_order_is_li_copy(o.tenant_id, o.numero_loja)
+),
+bl_items AS (
+  SELECT i.order_id,
+         sum(coalesce(i.quantidade, 0) * coalesce(c.unit_cost, 0)) AS cost,
+         count(*)::int AS items,
+         (count(*) FILTER (WHERE c.unit_cost IS NULL))::int AS missing
+  FROM bl
+  JOIN public.bling_order_items i ON i.order_id = bl.id
+  LEFT JOIN public.bling_products p ON p.integration_id = bl.integration_id AND p.bling_id = i.produto_id
+  CROSS JOIN LATERAL (SELECT coalesce(nullif(i.preco_custo, 0), nullif(p.preco_custo, 0)) AS unit_cost) c
+  GROUP BY i.order_id
+),
+bl_pay AS (
+  SELECT bl.id AS bl_order_id,
+         (array_agg(x.code ORDER BY x.valor DESC))[1] AS code,
+         (array_agg(x.name ORDER BY x.valor DESC))[1] AS name,
+         count(*)::int AS parcelas,
+         sum(x.fee) AS fee,
+         bool_and(x.configured) AS configured
+  FROM bl
+  CROSS JOIN LATERAL jsonb_array_elements(bl.parcelas) AS p(j)
+  CROSS JOIN LATERAL (
+    SELECT p.j->'formaPagamento'->>'id' AS code, coalesce(nullif(p.j->>'valor', '')::numeric, 0) AS valor
+  ) f
+  LEFT JOIN public.profit_payment_fees pf
+    ON pf.tenant_id = _tenant_id AND pf.source = 'bling' AND pf.method_code = f.code
+  LEFT JOIN public.bling_formas_pagamento bf
+    ON bf.integration_id = bl.integration_id AND bf.forma_id::text = f.code
+  CROSS JOIN LATERAL (
+    SELECT f.code, f.valor,
+           coalesce(bf.descricao, pf.method_name, 'Forma de pagamento ' || coalesce(f.code, '?')) AS name,
+           CASE WHEN pf.id IS NOT NULL THEN f.valor * pf.fee_percent / 100 + pf.fee_fixed
+                WHEN coalesce(bf.taxa_aliquota, 0) > 0 OR coalesce(bf.taxa_valor, 0) > 0
+                  THEN f.valor * bf.taxa_aliquota / 100 + bf.taxa_valor
+                ELSE 0 END AS fee,
+           (pf.id IS NOT NULL OR coalesce(bf.taxa_aliquota, 0) > 0 OR coalesce(bf.taxa_valor, 0) > 0) AS configured
+  ) x
+  GROUP BY bl.id
+),
+bl_lines AS (
+  SELECT 'bling'::text AS source, bl.id AS order_id, bl.numero AS order_number, bl.at AS ordered_at,
+         bl.situacao_nome AS status, bl.cliente_nome AS customer,
+         bl.revenue, bl.subtotal AS products_gross, bl.ship_charged AS shipping_charged, bl.discount,
+         coalesce(it.cost, 0) AS product_cost, coalesce(it.items, 0) AS items,
+         CASE WHEN it.order_id IS NULL THEN 1 ELSE it.missing END AS items_without_cost,
+         bp.code AS payment_code, bp.name AS payment_name, coalesce(bp.parcelas, 1) AS installments,
+         false AS interest_paid_by_customer,
+         round(coalesce(bp.fee, 0), 2) AS payment_fee, coalesce(bp.configured, true) AS payment_configured,
+         bl.ship_code AS shipping_code, bl.ship_code AS shipping_name,
+         CASE WHEN bl.bling_ship_cost > 0 THEN bl.bling_ship_cost
+              WHEN me.cost IS NOT NULL THEN me.cost
+              WHEN sc.id IS NOT NULL THEN sc.cost_per_shipment
+              ELSE bl.ship_charged
+         END AS shipping_cost,
+         CASE WHEN bl.bling_ship_cost > 0 THEN 'bling'
+              WHEN me.cost IS NOT NULL THEN 'melhor_envio'
+              WHEN sc.id IS NOT NULL THEN 'custo_informado'
+              WHEN bl.ship_charged > 0 THEN 'cobrado'
+              ELSE 'sem_frete'
+         END AS shipping_basis,
+         bl.commission AS platform_fee,
+         round(bl.revenue * cfg.tax_pct / 100, 2) AS tax,
+         cfg.pack AS packaging
+  FROM bl
+  CROSS JOIN cfg
+  LEFT JOIN bl_items it ON it.order_id = bl.id
+  LEFT JOIN bl_pay bp ON bp.bl_order_id = bl.id
+  LEFT JOIN LATERAL (
+    SELECT sum(m.price) AS cost FROM public.me_shipments m
+    WHERE m.bling_order_id = bl.id AND coalesce(m.status, '') NOT IN ('canceled', 'expired') AND m.price > 0
+  ) me ON true
+  LEFT JOIN public.profit_shipping_costs sc
+    ON sc.tenant_id = _tenant_id AND sc.source = 'bling' AND sc.method_code = bl.ship_code
+),
+all_lines AS (
+  SELECT * FROM li_lines
+  UNION ALL
+  SELECT * FROM bl_lines
+)
+SELECT a.*,
+       round(a.revenue - a.product_cost - a.payment_fee - a.shipping_cost - a.platform_fee - a.tax - a.packaging, 2) AS profit
+FROM all_lines a
+$$;
+
+
+--
 -- Name: recompute_coupon_usage(uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3640,8 +4422,7 @@ CREATE FUNCTION public.refresh_abandonment_recovery() RETURNS integer
 DECLARE v_count integer := 0;
 BEGIN
   WITH hit AS (
-    SELECT DISTINCT ON (a.id)
-           a.id AS a_id, a.tenant_id, o.id AS order_id, o.order_number, o.created_at_remote AS ordered_at,
+    SELECT a.id AS a_id, a.tenant_id, o.id AS order_id, o.order_number, o.created_at_remote AS ordered_at,
            lower(btrim(o.raw_json->'cliente'->>'email')) AS email,
            COALESCE(public.try_numeric(o.totals_json->>'total'), 0) AS total,
            (SELECT s.flow_campaign_id FROM public.abandonment_flow_sends s
@@ -3650,15 +4431,27 @@ BEGIN
            EXISTS (SELECT 1 FROM public.abandonment_flow_sends s
              WHERE s.abandonment_id = a.id AND s.status = 'sent' AND s.sent_at <= o.created_at_remote) AS ours
     FROM public.li_abandonment_campaigns a
-    JOIN public.li_orders o
-      ON o.tenant_id = a.tenant_id
-     AND lower(btrim(o.raw_json->'cliente'->>'email')) = lower(btrim(a.recipient_email))
-     AND o.created_at_remote >= a.event_at
-     AND o.created_at_remote <= a.event_at + interval '7 days'
-     AND COALESCE(o.status_id, 0) NOT IN (7, 8, 16, 1020)
-    WHERE a.flow_status IN ('open', 'done', 'expired') AND a.recipient_email IS NOT NULL AND a.event_at IS NOT NULL
+    CROSS JOIN LATERAL (
+      SELECT o.*
+      FROM public.li_orders o
+      WHERE o.tenant_id = a.tenant_id
+        AND o.created_at_remote >= a.event_at
+        AND o.created_at_remote <= a.event_at + interval '7 days'
+        AND COALESCE(o.status_id, 0) NOT IN (7, 8, 16, 1020)
+        AND (
+             (a.recipient_email IS NOT NULL AND lower(btrim(o.raw_json->'cliente'->>'email')) = lower(btrim(a.recipient_email)))
+          OR (a.client_id IS NOT NULL AND o.raw_json->'cliente'->>'id' = a.client_id::text)
+          OR (a.recipient_phone IS NOT NULL
+              AND public.customer_key(NULL, a.recipient_phone) IS NOT NULL
+              AND public.customer_key(NULL, COALESCE(o.raw_json->'cliente'->>'telefone_celular', o.raw_json->'cliente'->>'telefone_principal'))
+                  = public.customer_key(NULL, a.recipient_phone))
+        )
+      ORDER BY o.created_at_remote
+      LIMIT 1
+    ) o
+    WHERE a.flow_status IN ('open', 'done', 'expired') AND a.event_at IS NOT NULL
       AND a.event_at >= now() - interval '30 days'
-    ORDER BY a.id, o.created_at_remote
+      AND (a.recipient_email IS NOT NULL OR a.client_id IS NOT NULL OR a.recipient_phone IS NOT NULL)
   ), upd AS (
     UPDATE public.li_abandonment_campaigns a
     SET flow_status = 'recovered', recovered_at = h.ordered_at, recovered_order_id = h.order_id, recovered_total = h.total,
@@ -3875,6 +4668,35 @@ $$;
 
 
 --
+-- Name: release_abandonment(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.release_abandonment(p_id uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_tenant uuid := public.get_user_tenant_id(auth.uid());
+  v_rows int;
+BEGIN
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'nao autenticado' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.li_abandonment_campaigns
+     SET released_at = now()
+   WHERE id = p_id
+     AND tenant_id = v_tenant
+     AND flow_status = 'open'
+     AND gone_at IS NULL
+     AND released_at IS NULL
+     AND (recipient_email IS NOT NULL OR recipient_phone IS NOT NULL);
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows > 0;
+END;
+$$;
+
+
+--
 -- Name: release_bot_lock(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3904,6 +4726,38 @@ BEGIN
       next_send_at = now() + make_interval(secs => _next_send_seconds)
   WHERE id = _campaign_id;
 END;
+$$;
+
+
+--
+-- Name: remove_profit_fixed_cost(uuid, uuid, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.remove_profit_fixed_cost(_tenant_id uuid, _id uuid, _month date) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  _m date := date_trunc('month', _month)::date;
+  _row public.profit_fixed_costs%ROWTYPE;
+BEGIN
+  IF NOT (public.caller_is_trusted() OR public.is_tenant_admin(auth.uid(), _tenant_id)) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO _row FROM public.profit_fixed_costs WHERE id = _id AND tenant_id = _tenant_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  IF _row.starts_on >= _m THEN
+    DELETE FROM public.profit_fixed_costs WHERE id = _id;
+  ELSE
+    UPDATE public.profit_fixed_costs
+    SET ends_on = CASE WHEN _row.ends_on IS NOT NULL AND _row.ends_on < (_m - interval '1 month')::date
+                       THEN _row.ends_on ELSE (_m - interval '1 month')::date END,
+        updated_at = now()
+    WHERE id = _id;
+  END IF;
+END
 $$;
 
 
@@ -4252,6 +5106,59 @@ $$;
 
 
 --
+-- Name: rfm_refresh_audience(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.rfm_refresh_audience(p_audience_id uuid) RETURNS TABLE(member_count integer, total_revenue numeric)
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  a public.rfm_audiences%ROWTYPE;
+  r jsonb;
+  v_count integer;
+  v_rev numeric;
+BEGIN
+  SELECT * INTO a FROM public.rfm_audiences WHERE id = p_audience_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Audiencia nao encontrada'; END IF;
+  r := COALESCE(a.rules, '{}'::jsonb);
+
+  DELETE FROM public.rfm_audience_members WHERE audience_id = a.id;
+
+  INSERT INTO public.rfm_audience_members (audience_id, snapshot_id, tenant_id)
+  SELECT a.id, s.id, a.tenant_id
+  FROM public.customer_rfm_snapshots s
+  WHERE s.integration_id = a.integration_id
+    AND s.reference_date = (SELECT max(x.reference_date) FROM public.customer_rfm_snapshots x WHERE x.integration_id = a.integration_id)
+    AND (r->>'r_min' IS NULL OR s.r_score >= (r->>'r_min')::int)
+    AND (r->>'r_max' IS NULL OR s.r_score <= (r->>'r_max')::int)
+    AND (r->>'f_min' IS NULL OR s.f_score >= (r->>'f_min')::int)
+    AND (r->>'f_max' IS NULL OR s.f_score <= (r->>'f_max')::int)
+    AND (r->>'m_min' IS NULL OR s.m_score >= (r->>'m_min')::int)
+    AND (r->>'m_max' IS NULL OR s.m_score <= (r->>'m_max')::int)
+    AND (r->>'segment_name' IS NULL OR s.segment_name = r->>'segment_name')
+    AND (r->>'churn_risk' IS NULL OR s.churn_risk = r->>'churn_risk')
+    AND (r->>'min_revenue' IS NULL OR s.revenue_total >= (r->>'min_revenue')::numeric)
+    AND (r->>'max_revenue' IS NULL OR s.revenue_total <= (r->>'max_revenue')::numeric)
+    AND (r->>'min_orders' IS NULL OR s.orders_count >= (r->>'min_orders')::int)
+    AND (r->>'max_orders' IS NULL OR s.orders_count <= (r->>'max_orders')::int)
+    AND (r->>'min_aov' IS NULL OR s.aov >= (r->>'min_aov')::numeric)
+    AND (r->>'max_aov' IS NULL OR s.aov <= (r->>'max_aov')::numeric);
+
+  SELECT count(*), COALESCE(sum(s.revenue_total), 0) INTO v_count, v_rev
+  FROM public.rfm_audience_members m JOIN public.customer_rfm_snapshots s ON s.id = m.snapshot_id
+  WHERE m.audience_id = a.id;
+
+  UPDATE public.rfm_audiences
+     SET member_count = v_count, total_revenue = v_rev, last_calculated_at = now()
+   WHERE id = a.id;
+
+  RETURN QUERY SELECT v_count, v_rev;
+END;
+$$;
+
+
+--
 -- Name: rollup_instagram_metrics(date); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4378,6 +5285,137 @@ BEGIN
 
   RETURN jsonb_build_object('rolled_up', v_rolled, 'date', p_date);
 END;
+$$;
+
+
+--
+-- Name: save_profit_fixed_cost(uuid, date, text, text, numeric, boolean, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.save_profit_fixed_cost(_tenant_id uuid, _month date, _name text, _category text, _amount numeric, _recurring boolean, _id uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  _m date := date_trunc('month', _month)::date;
+  _rec boolean := coalesce(_recurring, true);
+  _cat text := coalesce(nullif(_category, ''), 'outros');
+  _row public.profit_fixed_costs%ROWTYPE;
+  _new_id uuid;
+BEGIN
+  IF NOT (public.caller_is_trusted() OR public.is_tenant_admin(auth.uid(), _tenant_id)) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF _m IS NULL OR _amount IS NULL THEN
+    RAISE EXCEPTION 'mes e valor sao obrigatorios' USING ERRCODE = '22023';
+  END IF;
+  _name := btrim(coalesce(_name, ''));
+
+  IF _id IS NULL THEN
+    INSERT INTO public.profit_fixed_costs (tenant_id, name, category, amount, recurring, starts_on, ends_on, created_by)
+    VALUES (_tenant_id, _name, _cat, _amount, _rec, _m, CASE WHEN _rec THEN NULL ELSE _m END, auth.uid())
+    RETURNING id INTO _new_id;
+    RETURN _new_id;
+  END IF;
+
+  SELECT * INTO _row FROM public.profit_fixed_costs WHERE id = _id AND tenant_id = _tenant_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'custo nao encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  IF _row.starts_on > _m OR (_row.ends_on IS NOT NULL AND _row.ends_on < _m) THEN
+    RAISE EXCEPTION 'custo nao vale neste mes' USING ERRCODE = '22023';
+  END IF;
+
+  -- Começou neste mês, ou só mudou nome/categoria: altera a própria linha.
+  IF _row.starts_on = _m OR (_row.amount = _amount AND _row.recurring = _rec) THEN
+    UPDATE public.profit_fixed_costs SET
+      name = _name, category = _cat, amount = _amount, recurring = _rec,
+      ends_on = CASE WHEN NOT _rec THEN _m WHEN _row.recurring THEN _row.ends_on ELSE NULL END,
+      updated_at = now()
+    WHERE id = _id;
+    RETURN _id;
+  END IF;
+
+  -- Vinha de meses anteriores e mudou valor/tipo: a linha antiga vale até o mês passado e a nova começa neste mês.
+  UPDATE public.profit_fixed_costs SET ends_on = (_m - interval '1 month')::date, updated_at = now() WHERE id = _id;
+  INSERT INTO public.profit_fixed_costs (tenant_id, name, category, amount, recurring, starts_on, ends_on, created_by)
+  VALUES (_tenant_id, _name, _cat, _amount, _rec, _m, CASE WHEN _rec THEN _row.ends_on ELSE _m END, auth.uid())
+  RETURNING id INTO _new_id;
+  RETURN _new_id;
+END
+$$;
+
+
+--
+-- Name: save_profit_settings(uuid, jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.save_profit_settings(_tenant_id uuid, _settings jsonb, _payment_fees jsonb DEFAULT '[]'::jsonb, _shipping_costs jsonb DEFAULT '[]'::jsonb) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  r jsonb;
+BEGIN
+  IF NOT (public.caller_is_trusted() OR public.is_tenant_admin(auth.uid(), _tenant_id)) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF _settings IS NOT NULL AND jsonb_typeof(_settings) = 'object' THEN
+    INSERT INTO public.profit_settings AS ps
+      (tenant_id, tax_percent, platform_fee_percent, packaging_cost, free_shipping_cost, updated_at, updated_by)
+    VALUES (_tenant_id,
+      coalesce(nullif(_settings->>'tax_percent', '')::numeric, 0),
+      coalesce(nullif(_settings->>'platform_fee_percent', '')::numeric, 0),
+      coalesce(nullif(_settings->>'packaging_cost', '')::numeric, 0),
+      coalesce(nullif(_settings->>'free_shipping_cost', '')::numeric, 0),
+      now(), auth.uid())
+    ON CONFLICT (tenant_id) DO UPDATE SET
+      tax_percent = EXCLUDED.tax_percent, platform_fee_percent = EXCLUDED.platform_fee_percent,
+      packaging_cost = EXCLUDED.packaging_cost, free_shipping_cost = EXCLUDED.free_shipping_cost,
+      updated_at = now(), updated_by = auth.uid();
+  END IF;
+
+  FOR r IN SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(_payment_fees) = 'array' THEN _payment_fees ELSE '[]'::jsonb END)
+  LOOP
+    IF coalesce(r->>'source', '') NOT IN ('li', 'bling') OR coalesce(r->>'code', '') = '' THEN
+      RAISE EXCEPTION 'regra de taxa invalida' USING ERRCODE = '22023';
+    END IF;
+    IF nullif(r->>'fee_percent', '') IS NULL THEN
+      DELETE FROM public.profit_payment_fees
+      WHERE tenant_id = _tenant_id AND source = r->>'source' AND method_code = r->>'code';
+    ELSE
+      INSERT INTO public.profit_payment_fees AS pf
+        (tenant_id, source, method_code, method_name, fee_percent, fee_fixed, installment_percent, updated_at)
+      VALUES (_tenant_id, r->>'source', r->>'code', nullif(r->>'name', ''),
+        (r->>'fee_percent')::numeric,
+        coalesce(nullif(r->>'fee_fixed', '')::numeric, 0),
+        coalesce(nullif(r->>'installment_percent', '')::numeric, 0),
+        now())
+      ON CONFLICT (tenant_id, source, method_code) DO UPDATE SET
+        method_name = coalesce(EXCLUDED.method_name, pf.method_name), fee_percent = EXCLUDED.fee_percent,
+        fee_fixed = EXCLUDED.fee_fixed, installment_percent = EXCLUDED.installment_percent, updated_at = now();
+    END IF;
+  END LOOP;
+
+  FOR r IN SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(_shipping_costs) = 'array' THEN _shipping_costs ELSE '[]'::jsonb END)
+  LOOP
+    IF coalesce(r->>'source', '') NOT IN ('li', 'bling') OR coalesce(r->>'code', '') = '' THEN
+      RAISE EXCEPTION 'regra de frete invalida' USING ERRCODE = '22023';
+    END IF;
+    IF nullif(r->>'cost_per_shipment', '') IS NULL THEN
+      DELETE FROM public.profit_shipping_costs
+      WHERE tenant_id = _tenant_id AND source = r->>'source' AND method_code = r->>'code';
+    ELSE
+      INSERT INTO public.profit_shipping_costs AS sc
+        (tenant_id, source, method_code, method_name, cost_per_shipment, updated_at)
+      VALUES (_tenant_id, r->>'source', r->>'code', nullif(r->>'name', ''), (r->>'cost_per_shipment')::numeric, now())
+      ON CONFLICT (tenant_id, source, method_code) DO UPDATE SET
+        method_name = coalesce(EXCLUDED.method_name, sc.method_name),
+        cost_per_shipment = EXCLUDED.cost_per_shipment, updated_at = now();
+    END IF;
+  END LOOP;
+END
 $$;
 
 
@@ -4629,6 +5667,22 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
+$$;
+
+
+--
+-- Name: short_link_hit(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.short_link_hit(p_code text) RETURNS TABLE(url text, expired boolean)
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  UPDATE public.short_links s
+     SET clicks = s.clicks + 1, last_click_at = now()
+   WHERE s.code = p_code
+  RETURNING CASE WHEN s.expires_at > now() THEN s.target_url ELSE COALESCE(s.fallback_url, s.target_url) END,
+            s.expires_at <= now();
 $$;
 
 
@@ -5156,6 +6210,23 @@ ALTER TABLE ONLY public.bling_customers REPLICA IDENTITY FULL;
 
 
 --
+-- Name: bling_formas_pagamento; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bling_formas_pagamento (
+    integration_id uuid NOT NULL,
+    tenant_id uuid NOT NULL,
+    forma_id bigint NOT NULL,
+    descricao text NOT NULL,
+    tipo_pagamento integer,
+    situacao integer,
+    taxa_aliquota numeric(8,4) DEFAULT 0 NOT NULL,
+    taxa_valor numeric(12,2) DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: bling_order_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5435,7 +6506,21 @@ CREATE TABLE public.bulk_campaigns (
     next_send_at timestamp with time zone,
     processing_lock_until timestamp with time zone,
     ab_test_id uuid,
-    ab_variant text
+    ab_variant text,
+    pause_reason text,
+    reply_message text,
+    replied_count integer DEFAULT 0 NOT NULL,
+    daily_limit integer,
+    daily_limit_step integer DEFAULT 0 NOT NULL,
+    whatsapp_integration_ids uuid[],
+    last_integration_id uuid,
+    message_variants text[] DEFAULT '{}'::text[] NOT NULL,
+    reply_delay_min_seconds integer DEFAULT 30 NOT NULL,
+    reply_delay_max_seconds integer DEFAULT 90 NOT NULL,
+    CONSTRAINT bulk_campaigns_daily_limit_check CHECK (((daily_limit IS NULL) OR (daily_limit > 0))),
+    CONSTRAINT bulk_campaigns_daily_limit_step_check CHECK ((daily_limit_step >= 0)),
+    CONSTRAINT bulk_campaigns_reply_delay_max_seconds_check CHECK (((reply_delay_max_seconds >= 0) AND (reply_delay_max_seconds <= 120))),
+    CONSTRAINT bulk_campaigns_reply_delay_min_seconds_check CHECK (((reply_delay_min_seconds >= 0) AND (reply_delay_min_seconds <= 120)))
 );
 
 
@@ -5473,7 +6558,15 @@ CREATE TABLE public.campaign_contacts (
     delivered_at timestamp with time zone,
     read_at timestamp with time zone,
     whatsapp_message_id text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    replied_at timestamp with time zone,
+    reply_status text,
+    sent_integration_id uuid,
+    reply_integration_id uuid,
+    reply_phone text,
+    reply_conversation_id uuid,
+    reply_claimed_at timestamp with time zone,
+    CONSTRAINT campaign_contacts_reply_status_check CHECK ((reply_status = ANY (ARRAY['sending'::text, 'sent'::text, 'failed'::text, 'declined'::text, 'scheduled'::text])))
 );
 
 
@@ -5778,7 +6871,12 @@ CREATE TABLE public.contact_blocks (
     tenant_id uuid NOT NULL,
     phone_e164 text NOT NULL,
     reason text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source text DEFAULT 'manual'::text NOT NULL,
+    contact_name text,
+    conversation_id uuid,
+    message_text text,
+    CONSTRAINT contact_blocks_source_check CHECK ((source = ANY (ARRAY['manual'::text, 'optout'::text])))
 );
 
 
@@ -6532,6 +7630,7 @@ CREATE TABLE public.google_ads_accounts (
     conversion_tracking_status text,
     optimization_score numeric(6,4),
     deep_synced_at timestamp with time zone,
+    offline_conversion_action_id bigint,
     CONSTRAINT google_ads_accounts_customer_id_check CHECK ((customer_id ~ '^[0-9]{10}$'::text)),
     CONSTRAINT google_ads_accounts_login_customer_id_check CHECK (((login_customer_id IS NULL) OR (login_customer_id ~ '^[0-9]{10}$'::text))),
     CONSTRAINT google_ads_accounts_mode_check CHECK ((mode = ANY (ARRAY['read_only'::text, 'approval'::text, 'auto'::text]))),
@@ -7066,6 +8165,31 @@ CREATE TABLE public.google_ads_negatives (
     member_count integer,
     synced_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT google_ads_negatives_source_check CHECK ((source = ANY (ARRAY['campaign'::text, 'shared_set'::text])))
+);
+
+
+--
+-- Name: google_ads_offline_conversions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.google_ads_offline_conversions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    order_number text NOT NULL,
+    campaign_id bigint,
+    gclid text,
+    value numeric(12,2) DEFAULT 0 NOT NULL,
+    conversion_time timestamp with time zone NOT NULL,
+    li_status text,
+    status text DEFAULT 'waiting'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    uploaded_at timestamp with time zone,
+    retracted_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT google_ads_offline_conversions_status_check CHECK ((status = ANY (ARRAY['waiting'::text, 'uploaded'::text, 'failed'::text, 'retracted'::text, 'skipped'::text])))
 );
 
 
@@ -8141,7 +9265,8 @@ CREATE TABLE public.integrations (
     last_sync_products_at timestamp with time zone,
     last_sync_coupons_at timestamp with time zone,
     last_sync_shipments_at timestamp with time zone,
-    store_integration_id uuid
+    store_integration_id uuid,
+    bling_product_store_id bigint
 );
 
 ALTER TABLE ONLY public.integrations REPLICA IDENTITY FULL;
@@ -8216,6 +9341,7 @@ CREATE TABLE public.li_abandonment_campaigns (
     recovered_total numeric,
     recovered_via text,
     native_optout_at timestamp with time zone,
+    released_at timestamp with time zone,
     CONSTRAINT li_abandonment_campaigns_flow_status_check CHECK ((flow_status = ANY (ARRAY['open'::text, 'recovered'::text, 'expired'::text, 'excluded'::text, 'done'::text]))),
     CONSTRAINT li_abandonment_campaigns_kind_check CHECK ((kind = ANY (ARRAY['cart'::text, 'browse'::text, 'order'::text, 'welcome'::text]))),
     CONSTRAINT li_abandonment_campaigns_recovered_via_check CHECK (((recovered_via IS NULL) OR (recovered_via = ANY (ARRAY['ours'::text, 'other'::text]))))
@@ -8244,6 +9370,21 @@ CREATE TABLE public.li_customers (
 );
 
 ALTER TABLE ONLY public.li_customers REPLICA IDENTITY FULL;
+
+
+--
+-- Name: li_grade_variations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.li_grade_variations (
+    integration_id uuid NOT NULL,
+    tenant_id uuid NOT NULL,
+    variation_id bigint NOT NULL,
+    grade_id bigint NOT NULL,
+    grade_name text NOT NULL,
+    name text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
 
 
 --
@@ -9078,6 +10219,74 @@ CREATE TABLE public.outbound_queue (
 
 
 --
+-- Name: presale_pages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.presale_pages (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    integration_id uuid,
+    slug text NOT NULL,
+    title text NOT NULL,
+    whatsapp_group_url text,
+    li_group_id integer,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    mode text DEFAULT 'group'::text NOT NULL,
+    sheet_url text,
+    meta_pixel_id text,
+    meta_capi_token_encrypted text,
+    meta_test_event_code text,
+    CONSTRAINT presale_pages_meta_pixel_check CHECK (((meta_pixel_id IS NULL) OR (meta_pixel_id ~ '^[0-9]{10,20}$'::text))),
+    CONSTRAINT presale_pages_meta_test_event_code_check CHECK (((meta_test_event_code IS NULL) OR (meta_test_event_code ~ '^[A-Za-z0-9]{3,20}$'::text))),
+    CONSTRAINT presale_pages_mode_check CHECK ((mode = ANY (ARRAY['group'::text, 'register'::text]))),
+    CONSTRAINT presale_pages_sheet_url_check CHECK (((sheet_url IS NULL) OR (sheet_url ~ '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$'::text))),
+    CONSTRAINT presale_pages_slug_check CHECK ((slug ~ '^[a-z0-9-]{3,40}$'::text)),
+    CONSTRAINT presale_pages_whatsapp_group_url_check CHECK ((whatsapp_group_url ~ '^https://chat\.whatsapp\.com/'::text))
+);
+
+
+--
+-- Name: presale_signups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.presale_signups (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    page_id uuid NOT NULL,
+    tenant_id uuid NOT NULL,
+    name text NOT NULL,
+    email text NOT NULL,
+    phone text NOT NULL,
+    birth_date date,
+    address jsonb DEFAULT '{}'::jsonb NOT NULL,
+    accepts_newsletter boolean DEFAULT false NOT NULL,
+    li_customer_id bigint,
+    li_status text DEFAULT 'pending'::text NOT NULL,
+    li_error text,
+    attempts integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    cpf text,
+    shirt_size text,
+    pants_size text,
+    shoe_size text,
+    sheet_status text,
+    sheet_error text,
+    bling_contact_id bigint,
+    bling_status text,
+    bling_error text,
+    meta_event_id text,
+    meta_capi_status text,
+    meta_capi_error text,
+    CONSTRAINT presale_signups_bling_status_check CHECK (((bling_status IS NULL) OR (bling_status = ANY (ARRAY['created'::text, 'existing'::text, 'failed'::text])))),
+    CONSTRAINT presale_signups_li_status_check CHECK ((li_status = ANY (ARRAY['pending'::text, 'created'::text, 'existing'::text, 'failed'::text, 'skipped'::text]))),
+    CONSTRAINT presale_signups_meta_capi_status_check CHECK (((meta_capi_status IS NULL) OR (meta_capi_status = ANY (ARRAY['sent'::text, 'failed'::text])))),
+    CONSTRAINT presale_signups_sheet_status_check CHECK (((sheet_status IS NULL) OR (sheet_status = ANY (ARRAY['sent'::text, 'failed'::text]))))
+);
+
+
+--
 -- Name: profiles; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9093,6 +10302,90 @@ CREATE TABLE public.profiles (
     onboarding_completed boolean DEFAULT false,
     checklist_dismissed boolean DEFAULT false,
     active_tenant_id uuid
+);
+
+
+--
+-- Name: profit_fixed_costs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.profit_fixed_costs (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    name text NOT NULL,
+    category text DEFAULT 'outros'::text NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    recurring boolean DEFAULT true NOT NULL,
+    starts_on date NOT NULL,
+    ends_on date,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    CONSTRAINT ck_profit_fixed_costs_one_off CHECK ((recurring OR (ends_on = starts_on))),
+    CONSTRAINT profit_fixed_costs_amount_check CHECK (((amount >= (0)::numeric) AND (amount < (100000000)::numeric))),
+    CONSTRAINT profit_fixed_costs_category_check CHECK ((category = ANY (ARRAY['aluguel'::text, 'energia'::text, 'internet'::text, 'plano_loja'::text, 'sistemas'::text, 'marketing'::text, 'pessoal'::text, 'contador'::text, 'impostos'::text, 'embalagens'::text, 'outros'::text]))),
+    CONSTRAINT profit_fixed_costs_check CHECK (((ends_on IS NULL) OR ((EXTRACT(day FROM ends_on) = (1)::numeric) AND (ends_on >= starts_on)))),
+    CONSTRAINT profit_fixed_costs_name_check CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80))),
+    CONSTRAINT profit_fixed_costs_starts_on_check CHECK ((EXTRACT(day FROM starts_on) = (1)::numeric))
+);
+
+
+--
+-- Name: profit_payment_fees; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.profit_payment_fees (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    source text NOT NULL,
+    method_code text NOT NULL,
+    method_name text,
+    fee_percent numeric(6,3) DEFAULT 0 NOT NULL,
+    fee_fixed numeric(12,2) DEFAULT 0 NOT NULL,
+    installment_percent numeric(6,3) DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT profit_payment_fees_fee_fixed_check CHECK ((fee_fixed >= (0)::numeric)),
+    CONSTRAINT profit_payment_fees_fee_percent_check CHECK (((fee_percent >= (0)::numeric) AND (fee_percent <= (100)::numeric))),
+    CONSTRAINT profit_payment_fees_installment_percent_check CHECK (((installment_percent >= (0)::numeric) AND (installment_percent <= (100)::numeric))),
+    CONSTRAINT profit_payment_fees_method_code_check CHECK (((length(method_code) >= 1) AND (length(method_code) <= 120))),
+    CONSTRAINT profit_payment_fees_source_check CHECK ((source = ANY (ARRAY['li'::text, 'bling'::text])))
+);
+
+
+--
+-- Name: profit_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.profit_settings (
+    tenant_id uuid NOT NULL,
+    tax_percent numeric(6,3) DEFAULT 0 NOT NULL,
+    platform_fee_percent numeric(6,3) DEFAULT 0 NOT NULL,
+    packaging_cost numeric(12,2) DEFAULT 0 NOT NULL,
+    free_shipping_cost numeric(12,2) DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT profit_settings_free_shipping_cost_check CHECK ((free_shipping_cost >= (0)::numeric)),
+    CONSTRAINT profit_settings_packaging_cost_check CHECK ((packaging_cost >= (0)::numeric)),
+    CONSTRAINT profit_settings_platform_fee_percent_check CHECK (((platform_fee_percent >= (0)::numeric) AND (platform_fee_percent <= (100)::numeric))),
+    CONSTRAINT profit_settings_tax_percent_check CHECK (((tax_percent >= (0)::numeric) AND (tax_percent <= (100)::numeric)))
+);
+
+
+--
+-- Name: profit_shipping_costs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.profit_shipping_costs (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    source text NOT NULL,
+    method_code text NOT NULL,
+    method_name text,
+    cost_per_shipment numeric(12,2) NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT profit_shipping_costs_cost_per_shipment_check CHECK ((cost_per_shipment >= (0)::numeric)),
+    CONSTRAINT profit_shipping_costs_method_code_check CHECK (((length(method_code) >= 1) AND (length(method_code) <= 120))),
+    CONSTRAINT profit_shipping_costs_source_check CHECK ((source = ANY (ARRAY['li'::text, 'bling'::text])))
 );
 
 
@@ -9269,6 +10562,67 @@ CREATE TABLE public.rfm_audiences (
     last_calculated_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: rfm_history_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rfm_history_daily (
+    tenant_id uuid NOT NULL,
+    integration_id uuid NOT NULL,
+    reference_date date NOT NULL,
+    segment_name text NOT NULL,
+    customers integer DEFAULT 0 NOT NULL,
+    repeat_customers integer DEFAULT 0 NOT NULL,
+    revenue numeric DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: rfm_segment_changes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rfm_segment_changes (
+    id bigint NOT NULL,
+    tenant_id uuid NOT NULL,
+    integration_id uuid NOT NULL,
+    customer_id text NOT NULL,
+    from_segment text NOT NULL,
+    to_segment text NOT NULL,
+    revenue_total numeric DEFAULT 0 NOT NULL,
+    changed_on date NOT NULL
+);
+
+
+--
+-- Name: rfm_segment_changes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rfm_segment_changes ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.rfm_segment_changes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: short_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.short_links (
+    code text NOT NULL,
+    tenant_id uuid NOT NULL,
+    target_url text NOT NULL,
+    fallback_url text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '30 days'::interval) NOT NULL,
+    clicks integer DEFAULT 0 NOT NULL,
+    last_click_at timestamp with time zone
 );
 
 
@@ -9541,6 +10895,25 @@ CREATE TABLE public.whatsapp_channels (
 
 
 --
+-- Name: whatsapp_health_alerts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.whatsapp_health_alerts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    integration_id uuid,
+    instance_name text NOT NULL,
+    kind text NOT NULL,
+    message text NOT NULL,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    resolved_at timestamp with time zone,
+    CONSTRAINT whatsapp_health_alerts_kind_check CHECK ((kind = ANY (ARRAY['disconnected'::text, 'unstable'::text, 'session_conflict'::text, 'not_receiving'::text, 'not_reaching_system'::text])))
+);
+
+
+--
 -- Name: abandonment_flow_sends abandonment_flow_sends_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9698,6 +11071,14 @@ ALTER TABLE ONLY public.bling_customers
 
 ALTER TABLE ONLY public.bling_customers
     ADD CONSTRAINT bling_customers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: bling_formas_pagamento bling_formas_pagamento_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bling_formas_pagamento
+    ADD CONSTRAINT bling_formas_pagamento_pkey PRIMARY KEY (integration_id, forma_id);
 
 
 --
@@ -10669,6 +12050,22 @@ ALTER TABLE ONLY public.google_ads_negatives
 
 
 --
+-- Name: google_ads_offline_conversions google_ads_offline_conversions_account_id_order_number_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.google_ads_offline_conversions
+    ADD CONSTRAINT google_ads_offline_conversions_account_id_order_number_key UNIQUE (account_id, order_number);
+
+
+--
+-- Name: google_ads_offline_conversions google_ads_offline_conversions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.google_ads_offline_conversions
+    ADD CONSTRAINT google_ads_offline_conversions_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: google_ads_products google_ads_products_account_id_item_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11245,6 +12642,14 @@ ALTER TABLE ONLY public.li_customers
 
 
 --
+-- Name: li_grade_variations li_grade_variations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.li_grade_variations
+    ADD CONSTRAINT li_grade_variations_pkey PRIMARY KEY (integration_id, variation_id);
+
+
+--
 -- Name: li_group_job_items li_group_job_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11669,6 +13074,30 @@ ALTER TABLE ONLY public.outbound_queue
 
 
 --
+-- Name: presale_pages presale_pages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_pages
+    ADD CONSTRAINT presale_pages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: presale_pages presale_pages_slug_mode_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_pages
+    ADD CONSTRAINT presale_pages_slug_mode_key UNIQUE (slug, mode);
+
+
+--
+-- Name: presale_signups presale_signups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_signups
+    ADD CONSTRAINT presale_signups_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: profiles profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11682,6 +13111,38 @@ ALTER TABLE ONLY public.profiles
 
 ALTER TABLE ONLY public.profiles
     ADD CONSTRAINT profiles_user_id_key UNIQUE (user_id);
+
+
+--
+-- Name: profit_fixed_costs profit_fixed_costs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_fixed_costs
+    ADD CONSTRAINT profit_fixed_costs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: profit_payment_fees profit_payment_fees_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_payment_fees
+    ADD CONSTRAINT profit_payment_fees_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: profit_settings profit_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_settings
+    ADD CONSTRAINT profit_settings_pkey PRIMARY KEY (tenant_id);
+
+
+--
+-- Name: profit_shipping_costs profit_shipping_costs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_shipping_costs
+    ADD CONSTRAINT profit_shipping_costs_pkey PRIMARY KEY (id);
 
 
 --
@@ -11770,6 +13231,30 @@ ALTER TABLE ONLY public.rfm_audience_members
 
 ALTER TABLE ONLY public.rfm_audiences
     ADD CONSTRAINT rfm_audiences_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: rfm_history_daily rfm_history_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rfm_history_daily
+    ADD CONSTRAINT rfm_history_daily_pkey PRIMARY KEY (integration_id, reference_date, segment_name);
+
+
+--
+-- Name: rfm_segment_changes rfm_segment_changes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rfm_segment_changes
+    ADD CONSTRAINT rfm_segment_changes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: short_links short_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.short_links
+    ADD CONSTRAINT short_links_pkey PRIMARY KEY (code);
 
 
 --
@@ -11925,6 +13410,30 @@ ALTER TABLE ONLY public.token_transactions
 
 
 --
+-- Name: presale_signups uq_presale_signup_email; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_signups
+    ADD CONSTRAINT uq_presale_signup_email UNIQUE (page_id, email);
+
+
+--
+-- Name: profit_payment_fees uq_profit_payment_fees; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_payment_fees
+    ADD CONSTRAINT uq_profit_payment_fees UNIQUE (tenant_id, source, method_code);
+
+
+--
+-- Name: profit_shipping_costs uq_profit_shipping_costs; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_shipping_costs
+    ADD CONSTRAINT uq_profit_shipping_costs UNIQUE (tenant_id, source, method_code);
+
+
+--
 -- Name: webhook_events webhook_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11938,6 +13447,14 @@ ALTER TABLE ONLY public.webhook_events
 
 ALTER TABLE ONLY public.whatsapp_channels
     ADD CONSTRAINT whatsapp_channels_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: whatsapp_health_alerts whatsapp_health_alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.whatsapp_health_alerts
+    ADD CONSTRAINT whatsapp_health_alerts_pkey PRIMARY KEY (id);
 
 
 --
@@ -12127,6 +13644,13 @@ CREATE INDEX idx_bling_customers_nome ON public.bling_customers USING btree (nom
 --
 
 CREATE INDEX idx_bling_customers_tenant_id ON public.bling_customers USING btree (tenant_id);
+
+
+--
+-- Name: idx_bling_formas_pagamento_tenant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bling_formas_pagamento_tenant ON public.bling_formas_pagamento USING btree (tenant_id);
 
 
 --
@@ -12389,6 +13913,27 @@ CREATE INDEX idx_campaign_contacts_campaign_id ON public.campaign_contacts USING
 
 
 --
+-- Name: idx_campaign_contacts_reply_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_campaign_contacts_reply_lookup ON public.campaign_contacts USING btree (tenant_id, public.bulk_contact_phone_key(phone)) WHERE ((status = 'sent'::text) AND ((reply_status IS NULL) OR (reply_status = 'sending'::text)));
+
+
+--
+-- Name: idx_campaign_contacts_reply_scheduled; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_campaign_contacts_reply_scheduled ON public.campaign_contacts USING btree (campaign_id, replied_at) WHERE ((reply_status = 'scheduled'::text) OR ((reply_status = 'sending'::text) AND (reply_integration_id IS NOT NULL)));
+
+
+--
+-- Name: idx_campaign_contacts_sent_by_number; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_campaign_contacts_sent_by_number ON public.campaign_contacts USING btree (sent_integration_id, sent_at) WHERE (status = 'sent'::text);
+
+
+--
 -- Name: idx_campaign_contacts_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12505,6 +14050,13 @@ CREATE INDEX idx_circuit_breaker_state ON public.circuit_breaker_state USING btr
 --
 
 CREATE INDEX idx_circuit_breaker_tenant ON public.circuit_breaker_state USING btree (tenant_id);
+
+
+--
+-- Name: idx_contact_blocks_phone_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_contact_blocks_phone_key ON public.contact_blocks USING btree (tenant_id, public.br_phone_key(phone_e164));
 
 
 --
@@ -13229,6 +14781,20 @@ CREATE INDEX idx_google_ads_negatives_tenant ON public.google_ads_negatives USIN
 
 
 --
+-- Name: idx_google_ads_offline_conv_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_google_ads_offline_conv_status ON public.google_ads_offline_conversions USING btree (account_id, status);
+
+
+--
+-- Name: idx_google_ads_offline_conv_tenant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_google_ads_offline_conv_tenant ON public.google_ads_offline_conversions USING btree (tenant_id);
+
+
+--
 -- Name: idx_google_ads_products_tenant; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13674,6 +15240,13 @@ CREATE INDEX idx_li_abandon_email ON public.li_abandonment_campaigns USING btree
 --
 
 CREATE INDEX idx_li_abandon_tenant_kind ON public.li_abandonment_campaigns USING btree (tenant_id, kind, flow_status, event_at DESC);
+
+
+--
+-- Name: idx_li_abandonment_released; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_li_abandonment_released ON public.li_abandonment_campaigns USING btree (tenant_id, kind) WHERE ((released_at IS NOT NULL) AND (flow_status = 'open'::text));
 
 
 --
@@ -14230,10 +15803,38 @@ CREATE INDEX idx_outbound_queue_tenant ON public.outbound_queue USING btree (ten
 
 
 --
+-- Name: idx_presale_pages_integration; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_presale_pages_integration ON public.presale_pages USING btree (integration_id);
+
+
+--
+-- Name: idx_presale_pages_tenant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_presale_pages_tenant ON public.presale_pages USING btree (tenant_id);
+
+
+--
+-- Name: idx_presale_signups_tenant_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_presale_signups_tenant_created ON public.presale_signups USING btree (tenant_id, created_at DESC);
+
+
+--
 -- Name: idx_profiles_active_tenant; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_profiles_active_tenant ON public.profiles USING btree (active_tenant_id);
+
+
+--
+-- Name: idx_profit_fixed_costs_tenant_month; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_profit_fixed_costs_tenant_month ON public.profit_fixed_costs USING btree (tenant_id, starts_on);
 
 
 --
@@ -14279,6 +15880,13 @@ CREATE INDEX idx_rfm_audience_members_audience ON public.rfm_audience_members US
 
 
 --
+-- Name: idx_rfm_audience_members_snapshot; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_rfm_audience_members_snapshot ON public.rfm_audience_members USING btree (snapshot_id);
+
+
+--
 -- Name: idx_rfm_audiences_tenant; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14286,10 +15894,17 @@ CREATE INDEX idx_rfm_audiences_tenant ON public.rfm_audiences USING btree (tenan
 
 
 --
--- Name: idx_rfm_integration_customer_date; Type: INDEX; Schema: public; Owner: -
+-- Name: idx_rfm_history_daily_tenant; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX idx_rfm_integration_customer_date ON public.customer_rfm_snapshots USING btree (integration_id, customer_id, reference_date);
+CREATE INDEX idx_rfm_history_daily_tenant ON public.rfm_history_daily USING btree (tenant_id);
+
+
+--
+-- Name: idx_rfm_integration_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_rfm_integration_date ON public.customer_rfm_snapshots USING btree (integration_id, reference_date DESC);
 
 
 --
@@ -14307,6 +15922,20 @@ CREATE INDEX idx_rfm_segment ON public.customer_rfm_snapshots USING btree (integ
 
 
 --
+-- Name: idx_rfm_segment_changes_int_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_rfm_segment_changes_int_date ON public.rfm_segment_changes USING btree (integration_id, changed_on DESC);
+
+
+--
+-- Name: idx_rfm_segment_changes_tenant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_rfm_segment_changes_tenant ON public.rfm_segment_changes USING btree (tenant_id);
+
+
+--
 -- Name: idx_rfm_snap_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14318,6 +15947,20 @@ CREATE INDEX idx_rfm_snap_key ON public.customer_rfm_snapshots USING btree (tena
 --
 
 CREATE INDEX idx_rfm_tenant ON public.customer_rfm_snapshots USING btree (tenant_id);
+
+
+--
+-- Name: idx_short_links_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_short_links_expires ON public.short_links USING btree (expires_at);
+
+
+--
+-- Name: idx_short_links_tenant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_short_links_tenant ON public.short_links USING btree (tenant_id);
 
 
 --
@@ -14398,6 +16041,13 @@ CREATE INDEX idx_whatsapp_channels_tenant ON public.whatsapp_channels USING btre
 
 
 --
+-- Name: idx_whatsapp_health_alerts_tenant_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_whatsapp_health_alerts_tenant_open ON public.whatsapp_health_alerts USING btree (tenant_id, created_at DESC) WHERE (resolved_at IS NULL);
+
+
+--
 -- Name: tenant_knowledge_docs_fts_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14447,6 +16097,27 @@ CREATE UNIQUE INDEX uq_reactivation_exec_attempt ON public.reactivation_executio
 
 
 --
+-- Name: uq_rfm_category_snapshot_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_rfm_category_snapshot_customer ON public.customer_rfm_category_snapshots USING btree (integration_id, customer_id, category_name);
+
+
+--
+-- Name: uq_rfm_snapshot_customer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_rfm_snapshot_customer ON public.customer_rfm_snapshots USING btree (integration_id, customer_id);
+
+
+--
+-- Name: uq_whatsapp_health_alert_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_whatsapp_health_alert_open ON public.whatsapp_health_alerts USING btree (integration_id, kind) WHERE (resolved_at IS NULL);
+
+
+--
 -- Name: ux_conversations_one_open_per_contact_source; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14493,6 +16164,20 @@ CREATE TRIGGER on_tenant_created_tokens AFTER INSERT ON public.tenants FOR EACH 
 --
 
 CREATE TRIGGER trg_abandonment_flow_enabled_at BEFORE INSERT OR UPDATE OF enabled ON public.abandonment_flows FOR EACH ROW EXECUTE FUNCTION public.set_abandonment_flow_enabled_at();
+
+
+--
+-- Name: bling_orders trg_bling_orders_situacao_nome; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_bling_orders_situacao_nome BEFORE INSERT OR UPDATE OF situacao_id, situacao_nome ON public.bling_orders FOR EACH ROW EXECUTE FUNCTION public.bling_orders_set_situacao_nome();
+
+
+--
+-- Name: bling_situacoes trg_bling_situacoes_propagate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_bling_situacoes_propagate AFTER INSERT OR UPDATE OF nome ON public.bling_situacoes FOR EACH ROW EXECUTE FUNCTION public.bling_situacoes_propagate();
 
 
 --
@@ -15252,6 +16937,22 @@ ALTER TABLE ONLY public.bling_customers
 
 
 --
+-- Name: bling_formas_pagamento bling_formas_pagamento_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bling_formas_pagamento
+    ADD CONSTRAINT bling_formas_pagamento_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bling_formas_pagamento bling_formas_pagamento_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bling_formas_pagamento
+    ADD CONSTRAINT bling_formas_pagamento_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
 -- Name: bling_order_items bling_order_items_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15393,6 +17094,30 @@ ALTER TABLE ONLY public.business_hours
 
 ALTER TABLE ONLY public.campaign_contacts
     ADD CONSTRAINT campaign_contacts_campaign_id_fkey FOREIGN KEY (campaign_id) REFERENCES public.bulk_campaigns(id) ON DELETE CASCADE;
+
+
+--
+-- Name: campaign_contacts campaign_contacts_reply_conversation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.campaign_contacts
+    ADD CONSTRAINT campaign_contacts_reply_conversation_id_fkey FOREIGN KEY (reply_conversation_id) REFERENCES public.conversations(id) ON DELETE SET NULL;
+
+
+--
+-- Name: campaign_contacts campaign_contacts_reply_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.campaign_contacts
+    ADD CONSTRAINT campaign_contacts_reply_integration_id_fkey FOREIGN KEY (reply_integration_id) REFERENCES public.integrations(id) ON DELETE SET NULL;
+
+
+--
+-- Name: campaign_contacts campaign_contacts_sent_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.campaign_contacts
+    ADD CONSTRAINT campaign_contacts_sent_integration_id_fkey FOREIGN KEY (sent_integration_id) REFERENCES public.integrations(id) ON DELETE SET NULL;
 
 
 --
@@ -15633,6 +17358,14 @@ ALTER TABLE ONLY public.churn_campaign_triggers
 
 ALTER TABLE ONLY public.circuit_breaker_state
     ADD CONSTRAINT circuit_breaker_state_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: contact_blocks contact_blocks_conversation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_blocks
+    ADD CONSTRAINT contact_blocks_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.conversations(id) ON DELETE SET NULL;
 
 
 --
@@ -16524,6 +18257,22 @@ ALTER TABLE ONLY public.google_ads_negatives
 
 
 --
+-- Name: google_ads_offline_conversions google_ads_offline_conversions_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.google_ads_offline_conversions
+    ADD CONSTRAINT google_ads_offline_conversions_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.google_ads_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: google_ads_offline_conversions google_ads_offline_conversions_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.google_ads_offline_conversions
+    ADD CONSTRAINT google_ads_offline_conversions_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
 -- Name: google_ads_products google_ads_products_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17372,6 +19121,14 @@ ALTER TABLE ONLY public.li_customers
 
 
 --
+-- Name: li_grade_variations li_grade_variations_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.li_grade_variations
+    ADD CONSTRAINT li_grade_variations_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
 -- Name: li_group_job_items li_group_job_items_job_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17844,6 +19601,38 @@ ALTER TABLE ONLY public.outbound_queue
 
 
 --
+-- Name: presale_pages presale_pages_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_pages
+    ADD CONSTRAINT presale_pages_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: presale_pages presale_pages_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_pages
+    ADD CONSTRAINT presale_pages_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: presale_signups presale_signups_page_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_signups
+    ADD CONSTRAINT presale_signups_page_id_fkey FOREIGN KEY (page_id) REFERENCES public.presale_pages(id) ON DELETE CASCADE;
+
+
+--
+-- Name: presale_signups presale_signups_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.presale_signups
+    ADD CONSTRAINT presale_signups_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
 -- Name: profiles profiles_active_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17857,6 +19646,38 @@ ALTER TABLE ONLY public.profiles
 
 ALTER TABLE ONLY public.profiles
     ADD CONSTRAINT profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: profit_fixed_costs profit_fixed_costs_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_fixed_costs
+    ADD CONSTRAINT profit_fixed_costs_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: profit_payment_fees profit_payment_fees_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_payment_fees
+    ADD CONSTRAINT profit_payment_fees_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: profit_settings profit_settings_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_settings
+    ADD CONSTRAINT profit_settings_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: profit_shipping_costs profit_shipping_costs_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profit_shipping_costs
+    ADD CONSTRAINT profit_shipping_costs_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
 
 
 --
@@ -17964,6 +19785,14 @@ ALTER TABLE ONLY public.rfm_audience_members
 
 
 --
+-- Name: rfm_audience_members rfm_audience_members_snapshot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rfm_audience_members
+    ADD CONSTRAINT rfm_audience_members_snapshot_id_fkey FOREIGN KEY (snapshot_id) REFERENCES public.customer_rfm_snapshots(id) ON DELETE CASCADE;
+
+
+--
 -- Name: rfm_audience_members rfm_audience_members_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17985,6 +19814,46 @@ ALTER TABLE ONLY public.rfm_audiences
 
 ALTER TABLE ONLY public.rfm_audiences
     ADD CONSTRAINT rfm_audiences_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: rfm_history_daily rfm_history_daily_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rfm_history_daily
+    ADD CONSTRAINT rfm_history_daily_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: rfm_history_daily rfm_history_daily_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rfm_history_daily
+    ADD CONSTRAINT rfm_history_daily_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: rfm_segment_changes rfm_segment_changes_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rfm_segment_changes
+    ADD CONSTRAINT rfm_segment_changes_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: rfm_segment_changes rfm_segment_changes_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rfm_segment_changes
+    ADD CONSTRAINT rfm_segment_changes_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: short_links short_links_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.short_links
+    ADD CONSTRAINT short_links_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
 
 
 --
@@ -18137,6 +20006,22 @@ ALTER TABLE ONLY public.whatsapp_channels
 
 ALTER TABLE ONLY public.whatsapp_channels
     ADD CONSTRAINT whatsapp_channels_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: whatsapp_health_alerts whatsapp_health_alerts_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.whatsapp_health_alerts
+    ADD CONSTRAINT whatsapp_health_alerts_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: whatsapp_health_alerts whatsapp_health_alerts_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.whatsapp_health_alerts
+    ADD CONSTRAINT whatsapp_health_alerts_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
 
 
 --
@@ -19067,6 +20952,13 @@ CREATE POLICY "Tenant members can view google_ads_landing_pages" ON public.googl
 --
 
 CREATE POLICY "Tenant members can view google_ads_negatives" ON public.google_ads_negatives FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
+
+
+--
+-- Name: google_ads_offline_conversions Tenant members can view google_ads_offline_conversions; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "Tenant members can view google_ads_offline_conversions" ON public.google_ads_offline_conversions FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
 
 
 --
@@ -20441,6 +22333,19 @@ ALTER TABLE public.bling_connections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bling_customers ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: bling_formas_pagamento; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bling_formas_pagamento ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bling_formas_pagamento bling_formas_pagamento_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY bling_formas_pagamento_select ON public.bling_formas_pagamento FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
+
+
+--
 -- Name: bling_order_items; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -20463,6 +22368,13 @@ ALTER TABLE public.bling_products ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.bling_situacoes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bling_situacoes bling_situacoes_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY bling_situacoes_select ON public.bling_situacoes FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
+
 
 --
 -- Name: bling_sync_jobs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -21062,6 +22974,12 @@ ALTER TABLE public.google_ads_landing_pages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.google_ads_negatives ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: google_ads_offline_conversions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.google_ads_offline_conversions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: google_ads_products; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -21391,6 +23309,19 @@ CREATE POLICY li_customers_delete ON public.li_customers FOR DELETE TO authentic
 --
 
 CREATE POLICY li_customers_select ON public.li_customers FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(auth.uid()) AS get_user_tenant_id)));
+
+
+--
+-- Name: li_grade_variations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.li_grade_variations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: li_grade_variations li_grade_variations_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY li_grade_variations_select ON public.li_grade_variations FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
 
 
 --
@@ -21766,10 +23697,60 @@ ALTER TABLE public.order_notification_status_rules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.outbound_queue ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: presale_pages; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.presale_pages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: presale_pages presale_pages_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY presale_pages_select ON public.presale_pages FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
+
+
+--
+-- Name: presale_signups; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.presale_signups ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: presale_signups presale_signups_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY presale_signups_select ON public.presale_signups FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
+
+
+--
 -- Name: profiles; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: profit_fixed_costs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.profit_fixed_costs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: profit_payment_fees; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.profit_payment_fees ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: profit_settings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.profit_settings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: profit_shipping_costs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.profit_shipping_costs ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: public_rate_limits; Type: ROW SECURITY; Schema: public; Owner: -
@@ -21824,6 +23805,46 @@ ALTER TABLE public.rfm_audience_members ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.rfm_audiences ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: rfm_history_daily; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rfm_history_daily ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: rfm_history_daily rfm_history_daily_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rfm_history_daily_select ON public.rfm_history_daily FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(auth.uid()) AS get_user_tenant_id)));
+
+
+--
+-- Name: rfm_history_daily rfm_history_daily_service; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rfm_history_daily_service ON public.rfm_history_daily TO service_role USING (true) WITH CHECK (true);
+
+
+--
+-- Name: rfm_segment_changes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rfm_segment_changes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: rfm_segment_changes rfm_segment_changes_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rfm_segment_changes_select ON public.rfm_segment_changes FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(auth.uid()) AS get_user_tenant_id)));
+
+
+--
+-- Name: rfm_segment_changes rfm_segment_changes_service; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rfm_segment_changes_service ON public.rfm_segment_changes TO service_role USING (true) WITH CHECK (true);
+
 
 --
 -- Name: customer_rfm_snapshots service_rfm_snapshots_all; Type: POLICY; Schema: public; Owner: -
@@ -21903,6 +23924,26 @@ CREATE POLICY service_role_all ON public.instagram_trigger_rules TO service_role
 
 
 --
+-- Name: short_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.short_links ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: short_links short_links_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY short_links_select ON public.short_links FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(auth.uid()) AS get_user_tenant_id)));
+
+
+--
+-- Name: short_links short_links_service; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY short_links_service ON public.short_links TO service_role USING (true) WITH CHECK (true);
+
+
+--
 -- Name: tags; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -21919,6 +23960,13 @@ ALTER TABLE public.team_invites ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: whatsapp_health_alerts tenant reads own whatsapp health alerts; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "tenant reads own whatsapp health alerts" ON public.whatsapp_health_alerts FOR SELECT TO authenticated USING ((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)));
+
 
 --
 -- Name: tenant_ai_credentials; Type: ROW SECURITY; Schema: public; Owner: -
@@ -22512,8 +24560,14 @@ ALTER TABLE public.webhook_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.whatsapp_channels ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: whatsapp_health_alerts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict C9yHaLKdIcrdUZcidIrx7yh940PhO6QTLfeqGFs5NB7SfQQ3HATv5NSID4AThIe
+\unrestrict Wjb786YKPioMwWqSbpPOVld1mzgB7oTCyoHma3HbUZxXYtUYQRWlj0D61GD2Mel
 
