@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { StatsCard } from "@/components/dashboard/StatsCard";
 import { IntegrationCard } from "@/components/dashboard/IntegrationCard";
 import { TokenBalance } from "@/components/tokens/TokenBalance";
@@ -13,25 +13,9 @@ import { AttendanceDashboard } from "@/components/dashboard/AttendanceDashboard"
 import { SalesAnalyticsDashboard } from "@/components/dashboard/SalesAnalyticsDashboard";
 import { CampaignAnalyticsDashboard } from "@/components/dashboard/CampaignAnalyticsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { 
-  MessageSquare, 
-  Users, 
-  Zap, 
-  TrendingUp,
-  Loader2,
-  PlugZap,
-  Truck,
-  Package,
-  AlertTriangle,
-  CheckCircle2,
-  Megaphone,
-  Bell,
-  Gift,
-  Receipt,
-  LayoutDashboard,
-  Headphones,
-  ShoppingBag,
-  BarChart3
+import {
+  MessageSquare, Users, Zap, TrendingUp, Loader2, PlugZap, Truck, Package, AlertTriangle, CheckCircle2,
+  Megaphone, Bell, Gift, Receipt, LayoutDashboard, Headphones, ShoppingBag, BarChart3, Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,8 +26,10 @@ import { DataHealthBanner } from "@/components/dashboard/DataHealthBanner";
 import { Link } from "react-router-dom";
 import { SetupChecklist } from "@/components/onboarding/SetupChecklist";
 
+const ProfitDashboard = lazy(() => import("@/components/dashboard/profit/ProfitDashboard")); // aba Lucro real, só dono/admin
+
 const Index = () => {
-  const { profile } = useAuth();
+  const { profile, isOwner, isAdmin } = useAuth();
   const stats = useDashboardStats();
   const healthProblems = useDashboardHealth();
   const { integrations, isLoading: integrationsLoading } = useDashboardIntegrations();
@@ -182,6 +168,12 @@ const Index = () => {
             <ShoppingBag className="h-3.5 w-3.5" />
             Vendas
           </TabsTrigger>
+          {(isOwner || isAdmin) && (
+            <TabsTrigger value="profit" className="gap-1.5 text-xs data-[state=active]:bg-background">
+              <Wallet className="h-3.5 w-3.5" />
+              Lucro real
+            </TabsTrigger>
+          )}
           <TabsTrigger value="campaigns" className="gap-1.5 text-xs data-[state=active]:bg-background">
             <BarChart3 className="h-3.5 w-3.5" />
             Campanhas
@@ -398,6 +390,14 @@ const Index = () => {
         <TabsContent value="sales" className="mt-4">
           <SalesAnalyticsDashboard />
         </TabsContent>
+
+        {(isOwner || isAdmin) && (
+          <TabsContent value="profit" className="mt-4">
+            <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted/50 motion-reduce:animate-none" aria-label="Carregando…" />}>
+              <ProfitDashboard />
+            </Suspense>
+          </TabsContent>
+        )}
 
         {/* Campaigns Analytics Tab */}
         <TabsContent value="campaigns" className="mt-4">
