@@ -14913,6 +14913,7 @@ export type Database = {
           to_segment: string
         }[]
       }
+      get_sales_analytics: { Args: { _tenant_id: string }; Returns: Json }
       get_tenant_token_balance: {
         Args: { _tenant_id: string }
         Returns: number
