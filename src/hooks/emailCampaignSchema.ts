@@ -1,4 +1,4 @@
-import * as z from "zod";
+import { z } from "@/lib/zod";
 import { EmailContent } from "@/components/email-marketing/editor/types";
 import { AudienceType } from "@/components/email-marketing/AudienceSelector";
 import { AudienceReference } from "@/hooks/useAudienceEstimate";
@@ -13,7 +13,8 @@ export const campaignSchema = z.object({
   campaign_type: z.enum(["newsletter", "promotion", "relationship", "automation", "update"]),
   template_id: z.string().optional(),
   scheduled_at: z.string().optional(),
-  email_integration_id: z.string().uuid("Selecione uma integração SMTP"),
+  // guid = qualquer 8-4-4-4-12 hexadecimal (igual ao .uuid() do zod 3; o .uuid() do zod 4 exige versão/variante RFC)
+  email_integration_id: z.guid("Selecione uma integração SMTP"),
   coupon_codes: z.array(z.string()).optional(),
   attribution_window_days: z.number().int().min(1).max(30).optional(),
   /** 0 = desligado; senão pula quem recebeu e-mail nos últimos N dias */

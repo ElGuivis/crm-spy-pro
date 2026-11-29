@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { Loader2, Lock, CheckCircle, XCircle, Users } from 'lucide-react';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 
 const passwordSchema = z.object({
   password: z.string().min(6, 'A senha deve ter no mínimo 6 caracteres'),
@@ -68,7 +68,7 @@ export default function AcceptInvite() {
       passwordSchema.parse({ password, confirmPassword });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        setError(err.errors[0].message);
+        setError(err.issues[0].message);
         return;
       }
     }

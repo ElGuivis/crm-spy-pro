@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { Mail, Lock, Loader2 } from 'lucide-react';
 import { SpyProLogo } from '@/components/common/SpyProLogo';
 
@@ -51,7 +51,7 @@ export default function Auth() {
       navigate('/dashboard');
     } catch (error) {
       if (error instanceof z.ZodError) {
-        toast.error(error.errors[0].message);
+        toast.error(error.issues[0].message);
       }
     } finally {
       setIsLoading(false);

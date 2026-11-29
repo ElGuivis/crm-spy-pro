@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { UserPlus, Loader2, Mail, Copy, CheckCircle, Link2 } from 'lucide-react';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { PermissionsGrid } from './PermissionsGrid';
 
 const inviteSchema = z.object({
@@ -93,7 +93,7 @@ export function InviteDialog({ open, onOpenChange, tenantId }: Props) {
       setIsLoading(true);
       await createInviteMutation.mutateAsync({ email: validated.email, role: validated.role, permissions });
     } catch (error) {
-      if (error instanceof z.ZodError) toast.error(error.errors[0].message);
+      if (error instanceof z.ZodError) toast.error(error.issues[0].message);
     } finally {
       setIsLoading(false);
     }
