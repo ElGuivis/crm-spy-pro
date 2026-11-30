@@ -12783,6 +12783,122 @@ export type Database = {
         }
         Relationships: []
       }
+      push_outbox: {
+        Row: {
+          attempts: number
+          body: string
+          claimed_at: string | null
+          created_at: string
+          dedupe_key: string | null
+          id: number
+          kind: string
+          not_before: string
+          ref_id: string | null
+          ref_table: string | null
+          result: Json | null
+          sent_at: string | null
+          tag: string | null
+          target_user_id: string | null
+          tenant_id: string
+          title: string
+          url: string
+        }
+        Insert: {
+          attempts?: number
+          body: string
+          claimed_at?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          id?: never
+          kind: string
+          not_before?: string
+          ref_id?: string | null
+          ref_table?: string | null
+          result?: Json | null
+          sent_at?: string | null
+          tag?: string | null
+          target_user_id?: string | null
+          tenant_id: string
+          title: string
+          url?: string
+        }
+        Update: {
+          attempts?: number
+          body?: string
+          claimed_at?: string | null
+          created_at?: string
+          dedupe_key?: string | null
+          id?: never
+          kind?: string
+          not_before?: string
+          ref_id?: string | null
+          ref_table?: string | null
+          result?: Json | null
+          sent_at?: string | null
+          tag?: string | null
+          target_user_id?: string | null
+          tenant_id?: string
+          title?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_outbox_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          failure_count: number
+          id: string
+          last_error: string | null
+          last_seen_at: string
+          last_success_at: string | null
+          notify_attendance: boolean
+          notify_sales: boolean
+          p256dh: string
+          user_agent: string | null
+          user_id: string
+        }
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          failure_count?: number
+          id?: string
+          last_error?: string | null
+          last_seen_at?: string
+          last_success_at?: string | null
+          notify_attendance?: boolean
+          notify_sales?: boolean
+          p256dh: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          failure_count?: number
+          id?: string
+          last_error?: string | null
+          last_seen_at?: string
+          last_success_at?: string | null
+          notify_attendance?: boolean
+          notify_sales?: boolean
+          p256dh?: string
+          user_agent?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       quick_replies: {
         Row: {
           category: string | null
@@ -14479,6 +14595,34 @@ export type Database = {
           id: string
         }[]
       }
+      claim_push_outbox: {
+        Args: { _limit?: number }
+        Returns: {
+          attempts: number
+          body: string
+          claimed_at: string | null
+          created_at: string
+          dedupe_key: string | null
+          id: number
+          kind: string
+          not_before: string
+          ref_id: string | null
+          ref_table: string | null
+          result: Json | null
+          sent_at: string | null
+          tag: string | null
+          target_user_id: string | null
+          tenant_id: string
+          title: string
+          url: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "push_outbox"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_scheduled_bulk_replies: {
         Args: { _campaign_id: string; _limit: number }
         Returns: {
@@ -14527,6 +14671,17 @@ export type Database = {
       estimate_email_audience: {
         Args: { _audience_reference?: Json; _audience_type: string }
         Returns: Json
+      }
+      finish_push_outbox: {
+        Args: {
+          _failed?: Json
+          _gone?: string[]
+          _id: number
+          _ok?: string[]
+          _result: Json
+          _retry?: boolean
+        }
+        Returns: undefined
       }
       functions_base_url: { Args: never; Returns: string }
       get_ab_winner_candidates: {
@@ -14855,6 +15010,18 @@ export type Database = {
         Args: { _month?: string; _tenant_id: string }
         Returns: Json
       }
+      get_push_status: { Args: { _endpoint?: string }; Returns: Json }
+      get_push_targets: {
+        Args: { _outbox_id: number }
+        Returns: {
+          auth: string
+          endpoint: string
+          p256dh: string
+          subscription_id: string
+          user_id: string
+        }[]
+      }
+      get_push_test_result: { Args: { _id: number }; Returns: Json }
       get_reactivation_results: {
         Args: { p_config_id: string }
         Returns: {
@@ -15076,6 +15243,8 @@ export type Database = {
           tax: number
         }[]
       }
+      push_brl: { Args: { _v: number }; Returns: string }
+      push_short_name: { Args: { _name: string }; Returns: string }
       recompute_coupon_usage: {
         Args: { p_code: string; p_integration_id: string }
         Returns: undefined
@@ -15103,6 +15272,7 @@ export type Database = {
         Args: { _id: string; _month: string; _tenant_id: string }
         Returns: undefined
       }
+      remove_push_subscription: { Args: { _endpoint: string }; Returns: number }
       replace_chatbot_flow: {
         Args: {
           p_edges: Json
@@ -15167,6 +15337,17 @@ export type Database = {
         }
         Returns: undefined
       }
+      save_push_subscription: {
+        Args: {
+          _auth: string
+          _endpoint: string
+          _notify_attendance?: boolean
+          _notify_sales?: boolean
+          _p256dh: string
+          _user_agent?: string
+        }
+        Returns: Json
+      }
       schedule_bulk_campaigns: { Args: never; Returns: Json }
       schedule_email_campaigns: { Args: never; Returns: Json }
       search_available_products: {
@@ -15191,6 +15372,7 @@ export type Database = {
           title: string
         }[]
       }
+      send_push_test: { Args: never; Returns: number }
       set_active_tenant: {
         Args: { _tenant_id: string; _user_id: string }
         Returns: boolean

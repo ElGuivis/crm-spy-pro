@@ -165,6 +165,7 @@ These are called by pg_cron or other edge functions, never directly by users.
 | bot-engine | Called by whatsapp-webhook |
 | bulk-status-update-li | Cron: update LI statuses |
 | bulk-reply-scheduled | Cron (2 min): sends bulk-campaign auto-replies scheduled for the campaign window; resends stuck `sending` |
+| push-dispatch | pg_net trigger on `push_outbox` + cron (1 min, only with pending queue): sends Web Push notifications (sale, attendance, test) to `push_subscriptions` (VAPID keys in functions.env) |
 | cashback-reminder-processor | Cron: cashback reminders |
 | cashback-release | Cron (15 min): libera créditos de cashback vencidos e desativa cupons de pedidos cancelados/devolvidos |
 | conversation-inactivity-processor | Cron: inactivity timeouts |

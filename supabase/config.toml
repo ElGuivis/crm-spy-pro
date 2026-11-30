@@ -495,3 +495,7 @@ verify_jwt = false
 [functions.bulk-reply-scheduled]
 # INTERNAL — cron envia respostas do disparo agendadas para o horário da campanha
 verify_jwt = false
+
+[functions.push-dispatch]
+# INTERNAL — envia as notificações no celular (Web Push) da fila push_outbox; gatilho pg_net + cron 1 min
+verify_jwt = false
