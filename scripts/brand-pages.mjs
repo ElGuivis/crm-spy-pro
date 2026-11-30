@@ -48,6 +48,9 @@ for (const b of brands) {
   swap(/<link rel="icon" href="[^"]*" sizes="any">/, `<link rel="icon" href="${b.icon}" sizes="any">`, "icon");
   swap(/\s*<link rel="icon" type="image\/png" href="[^"]*">/, "", "icon png");
   swap(/<link rel="apple-touch-icon" href="[^"]*">/, `<link rel="apple-touch-icon" href="${b.appleIcon}">`, "apple icon");
+  // página de loja não é o app SpyPro: sem manifesto (não instala como "SpyPro") e com o nome da loja na Tela de Início
+  swap(/\s*<link rel="manifest" href="[^"]*">/, "", "manifest");
+  swap(/<meta name="apple-mobile-web-app-title" content="[^"]*">/, `<meta name="apple-mobile-web-app-title" content="${esc(b.author)}">`, "apple title");
   swap(/<meta property="og:image" content="[^"]*" \/>/, `<meta property="og:image" content="${b.image}" />\n    <meta property="og:url" content="${b.url}" />`, "og:image");
   swap(/<meta name="twitter:image" content="[^"]*" \/>/, `<meta name="twitter:image" content="${b.image}" />`, "twitter:image");
   swap(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${esc(b.title)}">`, "og:title");

@@ -11,6 +11,7 @@ import { OnboardingTour } from "@/components/onboarding/OnboardingTour";
 import { ChangelogDialog } from "@/components/help/ChangelogDialog";
 import { MobileMenuProvider } from "@/contexts/MobileMenuContext";
 import { useHandoffAlert } from "@/hooks/useHandoffAlert";
+import { usePushKeepAlive } from "@/hooks/usePushKeepAlive";
 import { WhatsAppHealthBanner } from "@/components/layout/WhatsAppHealthBanner";
 
 interface MainLayoutProps {
@@ -22,6 +23,7 @@ const FULLSCREEN_ROUTES = ['/atendimentos'];
 export function MainLayout({ children }: MainLayoutProps) {
   const location = useLocation();
   useHandoffAlert();
+  usePushKeepAlive();
   const isFullscreen = FULLSCREEN_ROUTES.includes(location.pathname);
   const isMobile = useIsMobile();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

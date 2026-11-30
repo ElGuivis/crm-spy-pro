@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useWebNotifications, NotificationEventType, NotificationSound, previewSound } from '@/hooks/useWebNotifications';
+import { PushNotificationsCard } from './PushNotificationsCard';
 
 const EVENT_CONFIG: { key: NotificationEventType; label: string; description: string; icon: React.ElementType }[] = [
   { key: 'new_order', label: 'Novos Pedidos', description: 'Quando um novo pedido é recebido', icon: ShoppingCart },
@@ -52,6 +53,11 @@ export function NotificationSettings() {
           </Badge>
         )}
       </div>
+
+      {/* Celular (Web Push): chega com o app fechado */}
+      <PushNotificationsCard />
+
+      <h3 className="text-sm font-medium text-card-foreground">Com o app aberto (som e alerta do navegador)</h3>
 
       {/* Master toggle */}
       <div className="flex items-center justify-between rounded-lg border border-border p-4">

@@ -113,9 +113,13 @@ export function useWebNotifications() {
     if (!isNotificationEnabled(eventType)) return;
     if (sharedPrefs.sound) playNotificationSound(sharedPrefs.soundType);
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      const n = new Notification(title, { body, icon: '/favicon.png', tag: eventType });
-      if (options?.link) {
-        n.onclick = () => { window.focus(); window.location.hash = options.link!; };
+      try {
+        const n = new Notification(title, { body, icon: '/favicon.png', tag: eventType });
+        if (options?.link) {
+          n.onclick = () => { window.focus(); window.location.hash = options.link!; };
+        }
+      } catch {
+        // iPhone (app da Tela de Início) não aceita `new Notification`: lá o aviso chega pelo Web Push (push-dispatch)
       }
     }
   }, []);

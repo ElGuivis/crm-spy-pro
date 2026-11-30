@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useInboxes } from "@/hooks/useInboxes";
 import { useConversations, useConversationsRealtime } from "@/hooks/useAtendimentos";
 import { InboxSelector } from "@/components/atendimentos/InboxSelector";
@@ -35,14 +36,17 @@ const SECTIONS: AtendimentosSection[] = [
 
 export default function Atendimentos() {
   const { inboxes } = useInboxes();
+  // Notificação no celular abre /atendimentos?c=<conversa>: a tela já entra com ela aberta
+  const [searchParams] = useSearchParams();
+  const linkedConversationId = searchParams.get("c");
   const [selectedInboxId, setSelectedInboxId] = useState<string | null>(null);
-  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
+  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(linkedConversationId);
   const [showPanel, setShowPanel] = useState(false);
   const [activeTab, setActiveTab] = useState("conversas");
   const isMobile = useIsMobile();
 
   // Mobile: track if we're viewing the chat (vs list)
-  const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
+  const [mobileView, setMobileView] = useState<'list' | 'chat'>(linkedConversationId ? 'chat' : 'list');
 
   useConversationsRealtime();
   const { conversations } = useConversations(selectedInboxId, {});
