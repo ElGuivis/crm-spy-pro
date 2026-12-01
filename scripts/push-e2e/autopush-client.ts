@@ -54,6 +54,7 @@ async function decrypt(body: Uint8Array): Promise<string> {
 }
 
 const channelID = crypto.randomUUID();
+let requestedAt = 0; // quando o pedido de teste foi entregue ao run.sh (para medir o atraso até o "aparelho")
 const ws = new WebSocket("wss://push.services.mozilla.com/");
 const done = new Promise<void>((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error("tempo esgotado esperando a notificação")), 90_000);
@@ -74,9 +75,11 @@ const done = new Promise<void>((resolve, reject) => {
         `INSERT INTO public.push_subscriptions (user_id, endpoint, p256dh, auth, user_agent) VALUES ('${userId}', '${msg.pushEndpoint}', '${b64uEncode(uaPublic)}', '${b64uEncode(authSecret)}', 'ZZ teste e2e (Mozilla autopush)');\n` +
         `INSERT INTO public.push_outbox (tenant_id, kind, target_user_id, title, body, url, tag) VALUES ('${tenantId}', 'test', '${userId}', '🔔 ZZ teste de ponta a ponta', 'se chegou decifrado, o envio funciona', '/settings', 'push-test');\n`;
       await Deno.writeTextFile("/w/sub.sql", sql);
+      requestedAt = Date.now();
     } else if (msg.messageType === "notification") {
       ws.send(JSON.stringify({ messageType: "ack", updates: [{ channelID: msg.channelID, version: msg.version, code: 100 }] }));
-      console.log("notificação recebida; encoding:", msg.headers?.encoding);
+      const delay = requestedAt ? ` (${Date.now() - requestedAt} ms depois de gravar o pedido)` : "";
+      console.log("notificação recebida; encoding:", msg.headers?.encoding + delay);
       try {
         console.log("DECIFRADA:", await decrypt(b64uDecode(msg.data)));
         clearTimeout(timer);

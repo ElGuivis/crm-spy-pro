@@ -1,0 +1,45 @@
+# Ouvinte dos avisos no celular (ver listener.ts). Fica em /opt/spypro-push-listener na VPS, fora do compose do
+# Supabase (um erro aqui não derruba o stack), mas na mesma rede dele (supabase_default).
+# Instalar/atualizar: ver o cabeçalho do install.sh.
+name: spypro-push-listener
+
+services:
+  push-listener:
+    image: denoland/deno:1.46.3
+    container_name: spypro-push-listener
+    restart: unless-stopped
+    user: "1993:1993"
+    env_file: .env
+    environment:
+      DENO_DIR: /deno-dir
+      DENO_NO_UPDATE_CHECK: "1"
+    command:
+      - deno
+      - run
+      - --no-lock
+      - --allow-net=supabase-db:5432,supabase-gateway:8000
+      - --allow-env
+      - /app/listener.ts
+    volumes:
+      - ./listener.ts:/app/listener.ts:ro
+      - ./deno-dir:/deno-dir
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    networks:
+      - supabase
+
+networks:
+  supabase:
+    name: supabase_default
+    external: true

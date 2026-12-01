@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict oXbbRKf6QLEM5w6zvbkOVhAsKItotQlFlquY7r8q2Ibxwg5UqvNXu8l38HkRhOB
+\restrict o6riizDeVz9Ro1AKHdG4bprXJzosBQtzBgc889owbYzYuqXFgifdrLQpwvvA93l
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -4862,12 +4862,7 @@ CREATE FUNCTION public.push_outbox_kick() RETURNS trigger
     AS $$
 BEGIN
   IF EXISTS (SELECT 1 FROM new_rows WHERE not_before <= now()) THEN
-    PERFORM net.http_post(
-      url := public.functions_base_url() || '/functions/v1/push-dispatch',
-      headers := public.get_internal_headers(),
-      body := '{}'::jsonb,
-      timeout_milliseconds := 30000
-    );
+    PERFORM pg_notify('push_outbox', 'kick');
   END IF;
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN
@@ -25341,5 +25336,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict oXbbRKf6QLEM5w6zvbkOVhAsKItotQlFlquY7r8q2Ibxwg5UqvNXu8l38HkRhOB
+\unrestrict o6riizDeVz9Ro1AKHdG4bprXJzosBQtzBgc889owbYzYuqXFgifdrLQpwvvA93l
 

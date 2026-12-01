@@ -16,7 +16,7 @@ VAPID_PUB=$(grep -m1 '^VAPID_PUBLIC_KEY=' /opt/supabase/functions.env | cut -d= 
 docker run --rm -v $D:/w denoland/deno:1.46.3 deno run --no-lock --allow-net --allow-read=/w --allow-write=/w \
   /w/autopush-client.ts "$VAPID_PUB" "$USER_ID" "$TENANT_ID" > $D/out.log 2>&1 &
 PID=$!
-for i in $(seq 1 40); do [ -f $D/sub.sql ] && break; sleep 1; done
+for i in $(seq 1 200); do [ -f $D/sub.sql ] && break; sleep 0.2; done
 if [ ! -f $D/sub.sql ]; then echo "sem inscricao no autopush"; cat $D/out.log; kill $PID 2>/dev/null; exit 1; fi
 # com redirecionamento explícito o -i não engole o resto deste script (que chega pelo stdin do bash -s)
 docker exec -i supabase-db psql -U postgres -d postgres -At -v ON_ERROR_STOP=1 < $D/sub.sql
@@ -24,7 +24,7 @@ wait $PID
 echo "== aparelho de teste (Mozilla) =="
 cat $D/out.log
 echo "== resultado na fila =="
-echo "SELECT id, kind, sent_at IS NOT NULL AS enviado, attempts, result FROM public.push_outbox WHERE title LIKE '%ZZ teste de ponta a ponta%';" \
+echo "SELECT id, kind, sent_at IS NOT NULL AS enviado, attempts, to_char(created_at, 'HH24:MI:SS.MS') AS criado, round(extract(epoch FROM sent_at - created_at) * 1000) AS ms_ate_enviar, result FROM public.push_outbox WHERE title LIKE '%ZZ teste de ponta a ponta%';" \
   | docker exec -i supabase-db psql -U postgres -d postgres -At
 echo "== limpeza =="
 echo "DELETE FROM public.push_subscriptions WHERE user_agent LIKE 'ZZ teste e2e%'; DELETE FROM public.push_outbox WHERE title LIKE '%ZZ teste de ponta a ponta%';" \
