@@ -16,6 +16,8 @@ self.addEventListener("push", (event) => {
   const options = {
     body: data.body || "",
     icon: "/icon-192.png",
+    // Android: ícone pequeno da barra de status (silhueta branca; o sistema só usa a transparência)
+    badge: "/badge-96.png",
     tag: data.tag || undefined,
     renotify: Boolean(data.tag),
     timestamp: typeof data.ts === "number" ? data.ts : Date.now(),
