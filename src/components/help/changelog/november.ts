@@ -3,6 +3,51 @@ import type { ChangelogEntry } from './types';
 /** Novembro de 2026. Mais recente primeiro. */
 export const NOVEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.10.0',
+    date: '29 Nov 2026',
+    items: [
+      { type: 'feature', text: 'Nova aba Lucro real no Dashboard (dono e administradores): lucro do mês e para onde vai cada R$ 100 vendidos, faturamento, custos das vendas, custos fixos, ponto de equilíbrio, demonstrativo (DRE) comparado ao mês anterior e evolução de 6 meses' },
+      { type: 'feature', text: 'Lucro de cada pedido: custo dos produtos no dia da venda, taxa da forma de pagamento (% + valor fixo + % por parcela quando a loja paga o parcelamento), frete pago na etiqueta do Melhor Envio, impostos, comissão e embalagem' },
+      { type: 'feature', text: 'Custos fixos do mês (aluguel, energia, internet, plano da loja, CRM, marketing...), recorrentes ou só daquele mês; mudar um valor não altera o lucro dos meses passados' },
+      { type: 'improvement', text: 'Bling: o nome e a taxa de cada forma de pagamento passam a vir na sincronização de pedidos, para entrar no cálculo do lucro' },
+      { type: 'fix', text: 'Dashboard: pedido da Loja Integrada que também chega pelo Bling conta uma vez só, pedidos cancelados do Bling não entram mais no faturamento e a conferência da receita do mês usa as mesmas regras' },
+      { type: 'fix', text: 'Aba Vendas mostra os mesmos números do Dashboard e do Lucro real (antes somava cancelados e cópias de pedidos do Bling) e carrega mais rápido' },
+      { type: 'fix', text: 'Bling: data do pedido no horário de Brasília (pedido de hoje aparecia como de ontem à noite), nome real do status no lugar do número e avisos automáticos do Bling voltaram a ser processados (pedido apagado no Bling sai do CRM)' },
+      { type: 'fix', text: 'Melhor Envio: toda etiqueta nova é ligada ao pedido na hora, e a conferência volta a marcar "Pedido Entregue" na loja quando a entrega acontece' },
+    ],
+  },
+  {
+    version: '4.9.0',
+    date: '27 Nov 2026',
+    items: [
+      { type: 'feature', text: 'Disparo em massa mais seguro: pausa sozinho quando o número cai ou é restringido (com o motivo no cartão da campanha), confere se o número do cliente tem WhatsApp antes de enviar e mostra "digitando..." antes de cada mensagem' },
+      { type: 'feature', text: 'Resposta automática no disparo: a 1ª mensagem vai sem link e só quem responder ao mesmo número em até 24 horas recebe a resposta, uma vez, com espera humana (marca como lida, digita e envia); resposta que chega fora do horário da campanha fica agendada para quando o horário abrir' },
+      { type: 'feature', text: 'Variações de mensagem no disparo: até 10 textos diferentes sorteados por contato e trechos que mudam a cada envio ({Oi|Olá|Fala}), com prévia, na criação e na edição da campanha' },
+      { type: 'feature', text: 'Vários números por campanha: o envio reveza entre eles, pula o que caiu ou atingiu o limite do dia e fica 50% mais rápido para cada número extra; limite diário por número com aquecimento (o limite sobe aos poucos a cada dia)' },
+      { type: 'feature', text: 'Alarme dos números de WhatsApp: aviso no topo da tela (e flutuante em Atendimentos) quando um número desconecta, a conexão fica caindo, a sessão entra em conflito ou as mensagens recebidas param de chegar; os números testam o recebimento entre si a cada 15 minutos' },
+      { type: 'feature', text: 'Notificação de pedido ganha as variáveis {{forma_envio}} e {{forma_pagamento}}, úteis para avisos de pagamento na entrega' },
+      { type: 'fix', text: 'Caixa de entrada sem agente ou chatbot não responde mais sozinha com um menu padrão: a conversa vai direto para um atendente' },
+      { type: 'fix', text: 'O robô não responde mais dentro de grupos, canais e status do WhatsApp' },
+      { type: 'fix', text: 'Contato que chega sem o número identificado pelo WhatsApp segue o atendimento normal, sem receber a mensagem "não consegui identificar um número"' },
+    ],
+  },
+  {
+    version: '4.8.0',
+    date: '24 Nov 2026',
+    items: [
+      { type: 'feature', text: 'Descadastro pelo WhatsApp: cliente que responde só "SAIR" (ou PARAR, STOP, DESCADASTRAR) para de receber marketing e automações na hora, recebe uma confirmação e aparece na nova aba Atendimentos → Descadastros, onde dá para reativar os envios' },
+      { type: 'improvement', text: 'Quem pediu SAIR continua recebendo os avisos do próprio pedido (pagamento, envio, entrega); o bloqueio feito à mão pelo atendente continua barrando tudo' },
+      { type: 'fix', text: 'Notificação de pedido: status que muda mais de 7 dias depois da compra (ex.: entregue após uma semana) e status atualizado pelo Melhor Envio voltaram a avisar o cliente' },
+      { type: 'feature', text: 'Bling com escolha de canais: ao conectar, você escolhe de quais canais de venda vêm os pedidos (inclusive os lançados à mão, sem canal) e de qual canal vêm os produtos, e a mesma conta do Bling pode atender várias lojas; dá para mudar depois no menu do cartão da integração' },
+      { type: 'feature', text: 'Fotos dos produtos do Bling guardadas no SpyPro em alta qualidade (todas as fotos, do produto e das variações), sem links que vencem, na página Produtos e no Catálogo WhatsApp' },
+      { type: 'improvement', text: 'Página Produtos (Loja Integrada e Bling) com os mesmos filtros do Catálogo WhatsApp: busca por nome ou SKU, tipo, cor, tamanho, ordenação e só com estoque; a lista do Bling não para mais em 1.000 produtos' },
+      { type: 'fix', text: 'Catálogo e Produtos do Bling: tamanho, cor e estoque vêm das variações atualizadas (não oferece mais tamanho já vendido), variações não aparecem mais repetidas como produto próprio e o estoque não soma em dobro; na Loja Integrada, produto com estoque não aparece mais como esgotado' },
+      { type: 'fix', text: 'Bling: a cópia das fotos não trava mais em produto com data inválida e a importação de pedidos continua sozinha quando passa do tempo de uma chamada' },
+      { type: 'feature', text: 'Páginas públicas da loja, também no endereço da própria loja: grupo VIP (nome, WhatsApp, e-mail e tamanhos opcionais, gravados na planilha do Google, entrada no grupo em até 2 cliques) e cadastro de cliente (dados completos com CEP automático, cria o contato direto no Bling; link para mandar no atendimento)' },
+      { type: 'feature', text: 'Meta Pixel e API de Conversões da Meta na página do grupo VIP, configurados por página: visita e cadastro contados uma vez só, com os dados do cliente protegidos' },
+    ],
+  },
+  {
     version: '4.7.0',
     date: '16 Nov 2026',
     items: [
