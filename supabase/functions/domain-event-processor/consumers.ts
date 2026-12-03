@@ -8,8 +8,11 @@ export interface DomainEvent {
   created_at: string; attempts: number;
 }
 
-/** Resultado de um consumidor: 'done' (agiu) ou 'skipped' (nao se aplica, com o motivo). Erro = lancar excecao (o evento volta para a fila). */
-export interface Outcome { status: "done" | "skipped"; detail?: string }
+/**
+ * Resultado de um consumidor: 'done' (agiu) ou 'skipped' (nao se aplica, com o motivo). Erro = lancar excecao (o evento volta para a fila).
+ * 'deferred' = ainda e cedo para decidir: nada e gravado e o evento volta para a fila so em `retryAt` (ISO), sem contar como falha.
+ */
+export interface Outcome { status: "done" | "skipped" | "deferred"; detail?: string; retryAt?: string }
 
 export interface LiOrderRow {
   id: string; order_number: string; status_name: string | null; integration_id: string | null; tenant_id: string;
