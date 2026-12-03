@@ -16,7 +16,8 @@ import { createLogger } from '@/lib/logger';
 const log = createLogger('ChatComposer');
 
 interface ChatComposerProps {
-  onSend: (content: string, direction: string) => void;
+  /** Se devolver uma promessa que falha, o texto volta para a caixa (antes sumia e parecia enviado). */
+  onSend: (content: string, direction: string) => void | Promise<unknown>;
   disabled?: boolean;
   contactName?: string;
   channelProvider?: 'evolution' | 'meta' | null;
@@ -90,9 +91,10 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
   const handleSend = useCallback(() => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    onSend(trimmed, isNote ? 'internal_note' : 'outbound');
     setText('');
     textareaRef.current?.focus();
+    // não foi enviada: o texto volta para a caixa (o motivo aparece no aviso de erro do envio)
+    Promise.resolve(onSend(trimmed, isNote ? 'internal_note' : 'outbound')).catch(() => setText((cur) => cur || trimmed));
   }, [text, isNote, onSend]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -323,7 +325,7 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
           integrationId={integrationId}
           contactPhone={contactPhone || ''}
           conversationId={conversationId}
-          onSendNote={(note) => onSend(note, 'internal_note')}
+          onSendNote={(note) => { Promise.resolve(onSend(note, 'internal_note')).catch(() => { /* o erro já aparece no aviso do envio */ }); }}
         />
       )}
     </div>

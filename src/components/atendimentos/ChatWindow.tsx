@@ -119,9 +119,9 @@ export const ChatWindow = forwardRef<HTMLDivElement, ChatWindowProps>(function C
     );
   }
 
-  const handleSend = (content: string, direction: string) => {
-    sendMessage.mutate({ conversationId, content, direction });
-  };
+  // devolve a promessa: se o envio falhar, a caixa de texto recebe o texto de volta
+  const handleSend = (content: string, direction: string) =>
+    sendMessage.mutateAsync({ conversationId, content, direction });
 
   const isOffline = channelStatus === 'disconnected';
   const contact = conversation?.contact;

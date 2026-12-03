@@ -2,7 +2,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEffect } from "react";
+import { toast } from "sonner";
 import type { Json } from "@/integrations/supabase/types";
+import { getErrorMessage } from "@/lib/error-message";
 import { onePerContact } from "./useConversationTimeline";
 
 export interface Contact {
@@ -194,13 +196,31 @@ export function useSendMessage() {
         },
       });
 
-      if (error) throw error;
+      if (error) {
+        // o corpo da resposta diz o motivo (sem tokens, conversa sem canal...)
+        let msg = error.message;
+        try {
+          const ctx = (error as { context?: Response }).context;
+          const body = ctx ? await ctx.json() : null;
+          if (body?.error) msg = body.error;
+        } catch { /* mantém a mensagem padrão */ }
+        throw new Error(msg);
+      }
       if (data?.error) throw new Error(data.error);
 
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['atendimentos-conversations'] });
+    },
+    // antes o erro não aparecia e o texto sumia da caixa: parecia enviado e a pessoa mandava de novo
+    onError: (err) => {
+      toast.error('Mensagem não enviada', { description: getErrorMessage(err) || 'Tente de novo.' });
+    },
+    // a conversa recarrega depois de enviar (mesmo se o aviso do tempo real não chegar) e também depois de erro,
+    // para mostrar se a mensagem chegou a ser gravada antes de a pessoa tentar de novo
+    onSettled: (_data, _err, { conversationId }) => {
+      queryClient.invalidateQueries({ queryKey: ['atendimentos-messages', conversationId] });
     },
   });
 }

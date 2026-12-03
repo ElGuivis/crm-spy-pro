@@ -50,6 +50,10 @@ export function useConversationTimeline(conversationId: string | null, contactId
     enabled: !!conversationId,
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 30,
+    // Rede de segurança: o servidor do tempo real desliga quando ninguém está conectado e, ao religar (alguém abriu o
+    // CRM ou tocou numa notificação), leva ~1 min recriando a leitura do banco; eventos desse intervalo se perdem
+    // (02/12/2026: 20 religadas em 48 h). Com isso a conversa aberta se acerta sozinha em até 30 s.
+    refetchInterval: 30_000,
   });
 
   useEffect(() => {
@@ -73,7 +77,10 @@ export function useConversationTimeline(conversationId: string | null, contactId
         })
       .subscribe((status) => {
         // Ao (re)conectar, busca de novo: mensagem que chegou com a conexão caída não aparecia até trocar de conversa.
-        if (status === 'SUBSCRIBED') queryClient.invalidateQueries({ queryKey });
+        // Erro ou tempo esgotado: o realtime-js tenta entrar de novo sozinho; enquanto isso mostra o que está no banco.
+        if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          queryClient.invalidateQueries({ queryKey });
+        }
       });
 
     return () => { supabase.removeChannel(channel); };
