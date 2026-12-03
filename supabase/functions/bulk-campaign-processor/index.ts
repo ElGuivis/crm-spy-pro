@@ -8,6 +8,8 @@ import { canContact, recordTouches, REASON_TEXT } from "../_shared/contact-polic
 import { secondsUntilNextBrtDay, isWithinSendingWindow } from "./pacing.ts";
 import { pickNumber, speedFactor } from "./numbers.ts";
 import { renderBulkMessage, pickVariant } from "../_shared/spintax.ts";
+import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
+import { utmSlug } from "../_shared/email-tracking.ts";
 import { hasWhatsApp, isConnectionError, typingDelayMs, PAUSE_REASONS } from "./evolution-guard.ts";
 
 const TOKENS_PER_MESSAGE = 2;
@@ -196,6 +198,9 @@ serve(async (req) => {
     }
     const instanceName = pick.number.instanceName;
     note = pick.note;
+    // links da loja saem com utm_campaign=crm-disparo-<nome do disparo> (a loja só guarda utm_campaign no pedido)
+    const storeHosts = await storeHostsLoader(supabase)(campaign.tenant_id);
+    const utmTag = { campaign: `crm-disparo-${utmSlug(campaign.name || "whatsapp") || "whatsapp"}`.slice(0, 80) };
 
     for (const contact of contacts) {
       // Check if campaign was paused
@@ -252,7 +257,7 @@ serve(async (req) => {
       await supabase.from("campaign_contacts").update({ status: "sending" }).eq("id", contact.id);
 
       // Variáveis ({nome}...) e variações de texto ({Oi|Olá|Fala})
-      const message = renderBulkMessage(pickVariant(campaign.message_template, campaign.message_variants), contact.name, contact.variables as Record<string, unknown> | null);
+      const message = tagStoreLinks(renderBulkMessage(pickVariant(campaign.message_template, campaign.message_variants), contact.name, contact.variables as Record<string, unknown> | null), storeHosts, utmTag);
 
       const hasMedia = campaign.media_url && campaign.media_type && campaign.media_type !== "text";
 

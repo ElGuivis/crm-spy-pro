@@ -13,6 +13,7 @@ import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outb
 import { findInactiveCustomers } from "./inactive-customers.ts";
 import { brtDateAfter, brtDayStartIso, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
+import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
 
@@ -71,10 +72,12 @@ Deno.serve(async (req) => {
     const dayStart = new Date(brtDayStartIso());
     const now = new Date();
     let totalProcessed = 0;
+    const storeHostsFor = storeHostsLoader(supabase);
 
     for (const config of configs) {
       try {
         const tenantId = config.tenant_id;
+        const storeHosts = await storeHostsFor(tenantId); // links da loja saem com utm_campaign=crm-reativacao
         const integrationId = config.integration_id;
         const storeType = config.store_integration?.type;
         const inactivityDays = config.inactivity_days || 30;
@@ -212,7 +215,7 @@ Deno.serve(async (req) => {
 
             const firstName = customer.name.split(' ')[0];
             const validadeBr = brtDateAfter(stepDuration).split('-').reverse().join('/'); // {{validade}} = data (ex.: 19/11/2026), não a quantidade de dias
-            const message = (currentStep.message_template || config.message_template || '')
+            const message = tagStoreLinks((currentStep.message_template || config.message_template || '')
               .replace(/\{\{cliente_nome\}\}/g, customer.name)
               .replace(/\{\{cliente_primeiro_nome\}\}/g, firstName)
               .replace(/\{\{desconto\}\}/g, String(stepDiscount))
@@ -222,7 +225,8 @@ Deno.serve(async (req) => {
               .replace(/\{\{ciclo\}\}/g, String(attemptNo))
               // Legacy placeholders compatibility
               .replace(/\{nome\}/g, customer.name).replace(/\{primeiro_nome\}/g, firstName)
-              .replace(/\{desconto\}/g, String(stepDiscount)).replace(/\{cupom\}/g, couponCode).replace(/\{dias\}/g, String(stepDuration));
+              .replace(/\{desconto\}/g, String(stepDiscount)).replace(/\{cupom\}/g, couponCode).replace(/\{dias\}/g, String(stepDuration)),
+              storeHosts, { campaign: 'crm-reativacao' });
 
             const result = await sendWhatsAppMessage(whatsappConfig, customer.phone!, message);
             if (!result.success) {

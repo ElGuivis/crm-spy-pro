@@ -15,7 +15,7 @@ import { CampaignAnalyticsDashboard } from "@/components/dashboard/CampaignAnaly
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   MessageSquare, Users, Zap, TrendingUp, Loader2, PlugZap, Truck, Package, AlertTriangle, CheckCircle2,
-  Megaphone, Bell, Gift, Receipt, LayoutDashboard, Headphones, ShoppingBag, BarChart3, Wallet,
+  Megaphone, Bell, Gift, Receipt, LayoutDashboard, Headphones, ShoppingBag, BarChart3, Wallet, Signpost,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,6 +27,7 @@ import { Link } from "react-router-dom";
 import { SetupChecklist } from "@/components/onboarding/SetupChecklist";
 
 const ProfitDashboard = lazy(() => import("@/components/dashboard/profit/ProfitDashboard")); // aba Lucro real, só dono/admin
+const SalesOriginDashboard = lazy(() => import("@/components/dashboard/origin/SalesOriginDashboard")); // aba Origem das vendas
 
 const Index = () => {
   const { profile, isOwner, isAdmin } = useAuth();
@@ -167,6 +168,10 @@ const Index = () => {
           <TabsTrigger value="sales" className="gap-1.5 text-xs data-[state=active]:bg-background">
             <ShoppingBag className="h-3.5 w-3.5" />
             Vendas
+          </TabsTrigger>
+          <TabsTrigger value="origin" className="gap-1.5 text-xs data-[state=active]:bg-background">
+            <Signpost className="h-3.5 w-3.5" />
+            Origem das vendas
           </TabsTrigger>
           {(isOwner || isAdmin) && (
             <TabsTrigger value="profit" className="gap-1.5 text-xs data-[state=active]:bg-background">
@@ -389,6 +394,12 @@ const Index = () => {
         {/* Sales Analytics Tab */}
         <TabsContent value="sales" className="mt-4">
           <SalesAnalyticsDashboard />
+        </TabsContent>
+
+        <TabsContent value="origin" className="mt-4">
+          <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted/50 motion-reduce:animate-none" aria-label="Carregando…" />}>
+            <SalesOriginDashboard />
+          </Suspense>
         </TabsContent>
 
         {(isOwner || isAdmin) && (

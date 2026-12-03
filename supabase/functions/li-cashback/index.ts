@@ -11,6 +11,7 @@ import { getCorrelationId, createLogger, type Logger } from "../_shared/correlat
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { sendWhatsAppMessage as sharedSendWhatsApp, type WhatsAppConfig } from "../_shared/whatsapp-sender.ts";
 import { sendEmail as sharedSendEmail, getEmailConfig } from "../_shared/email-sender.ts";
+import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import type { CashbackPayload } from "./types.ts";
 import { BRT_TZ, brtDate, brtDateAfter, inSendWindow, nextSendWindowStart } from "../_shared/brt.ts";
 import { buildCashbackSpec, creditFor, extraTemplateVars, isReversedStatus } from "../_shared/cashback-rules.ts";
@@ -249,6 +250,13 @@ Deno.serve(async (req) => {
     const extra = extraTemplateVars(config, cashbackAmount);
     const fillExtra = (s?: string | null) => (s ? s.replace(/{{percentual_max}}/g, extra.percentual_max).replace(/{{pedido_minimo}}/g, extra.pedido_minimo) : s);
     for (const k of ['message_template', 'email_subject', 'email_body_text', 'email_body_html', 'reminder_1_message', 'reminder_2_message']) config[k] = fillExtra(config[k]);
+    // links da loja saem com etiqueta de origem (a loja só guarda utm_campaign no pedido); HTML fica como está
+    const storeHosts = await storeHostsLoader(supabase)(tenantId);
+    const tagCb = (s: string | null | undefined, campaign: string, source?: string) => (s ? tagStoreLinks(s, storeHosts, { campaign, source }) : s);
+    config.message_template = tagCb(config.message_template, 'crm-cashback');
+    config.email_body_text = tagCb(config.email_body_text, 'crm-cashback', 'email');
+    config.reminder_1_message = tagCb(config.reminder_1_message, 'crm-cashback-lembrete');
+    config.reminder_2_message = tagCb(config.reminder_2_message, 'crm-cashback-lembrete');
 
     // Deduct tokens from tenant
     if (tenantId) {

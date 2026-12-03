@@ -12,6 +12,7 @@ import { canContact, recordTouches } from "../_shared/contact-policy.ts";
 import { unsubscribeFor } from "../_shared/email-unsubscribe-link.ts";
 import { brtDate, brtDayStartIso, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
+import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
 
@@ -107,6 +108,7 @@ Deno.serve(async (req) => {
     }
     const runStartedAt = Date.now();
     log.info(`Cota desta execução: ${quota} de ${pendingReminders.length}`);
+    const storeHostsFor = storeHostsLoader(supabase);
 
     for (const reminder of pendingReminders) {
       if (processedCount >= quota || Date.now() - runStartedAt > RUN_BUDGET_MS) break;
@@ -142,6 +144,8 @@ Deno.serve(async (req) => {
 
         let whatsappSent = false, emailSent = false;
         const config = reminder.config;
+        // lembrete agendado antes da etiqueta: o link da loja sai com utm_campaign=crm-cashback-lembrete (o que já tem etiqueta fica igual)
+        if (tenantId && reminder.message) reminder.message = tagStoreLinks(reminder.message, await storeHostsFor(tenantId), { campaign: 'crm-cashback-lembrete' });
         // regra única de contato: lembrete não entra no limite diário (o cupom está vencendo), mas respeita supressão e bloqueio
         const waRule = reminder.coupon?.customer_phone ? await canContact(supabase, reminder.tenant_id, { phone: reminder.coupon.customer_phone }, 'cashback_reminder') : { ok: true as const };
         const emRule = reminder.coupon?.customer_email ? await canContact(supabase, reminder.tenant_id, { email: reminder.coupon.customer_email }, 'cashback_reminder') : { ok: true as const };

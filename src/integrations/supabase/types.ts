@@ -14472,6 +14472,7 @@ export type Database = {
         Returns: boolean
       }
       br_phone_key: { Args: { p: string }; Returns: string }
+      br_phone_match_key: { Args: { _phone: string }; Returns: string }
       bulk_contact_phone_key: { Args: { p: string }; Returns: string }
       bump_flow_campaign: {
         Args: { p_campaign_id: string; p_ok: boolean }
@@ -15081,6 +15082,10 @@ export type Database = {
         }[]
       }
       get_sales_analytics: { Args: { _tenant_id: string }; Returns: Json }
+      get_sales_origin: {
+        Args: { _days?: number; _tenant_id: string }
+        Returns: Json
+      }
       get_tenant_token_balance: {
         Args: { _tenant_id: string }
         Returns: number

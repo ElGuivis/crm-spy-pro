@@ -3,8 +3,11 @@ import { replaceVariables } from "../_shared/email-variable-replacer.ts";
 import type { IssuedCoupon } from "../_shared/email-coupons.ts";
 import { buildCartVars, type FlowStep } from "../_shared/abandonment-render.ts";
 import type { Candidate, Ctx, Flow, SendOutcome } from "./types.ts";
+import { storeHost, tagStoreLinks } from "../_shared/store-link-utm.ts";
 
 const TOKENS_PER_MESSAGE = 2; // mesmo custo do disparo em massa
+// etiqueta dos links da loja que o texto da etapa tiver ({{store_url}}, produto...); o link do carrinho já sai com a sua
+const UTM_BY_KIND: Record<string, string> = { cart: "carrinho-abandonado-crm", browse: "navegacao-abandonada-crm", order: "pedido-abandonado-crm", welcome: "boas-vindas-crm" };
 
 /** 11999998888 / +55 (11) 99999-8888 → 5511999998888 (Brasil por padrão). */
 export function formatPhone(phone: string): string | null {
@@ -56,11 +59,12 @@ export async function sendWhatsAppStep(ctx: Ctx, flow: Flow, step: FlowStep, can
   if (!enough) return { ok: false, error: "Tokens insuficientes para enviar WhatsApp.", abort: true };
 
   const first = (cand.recipient_name ?? "").trim().split(/\s+/)[0] || "";
-  const text = replaceVariables(step.whatsapp!.text, {
+  const host = storeHost(storeUrl);
+  const text = tagStoreLinks(replaceVariables(step.whatsapp!.text, {
     first_name: first ? first[0].toUpperCase() + first.slice(1).toLowerCase() : "", email: cand.recipient_email ?? "", phone: cand.recipient_phone ?? "",
     coupon_code: coupon.code, coupon_value: coupon.discount, coupon_expires: coupon.expires,
     ...buildCartVars(cand.items ?? [], cand.value, storeUrl, cand.cart_link),
-  });
+  }), host ? [host] : [], { campaign: UTM_BY_KIND[flow.kind] ?? "recuperacao-crm", source: "crm", medium: "recuperacao" });
 
   try {
     const res = await fetch(`${evolutionUrl.replace(/\/$/, "")}/message/sendText/${instance}`, {

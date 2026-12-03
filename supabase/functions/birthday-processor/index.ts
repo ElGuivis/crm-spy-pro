@@ -13,6 +13,7 @@ import { brtParts, brtDateAfter, brtDayStartIso, birthMonthDay, inSendWindow } f
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
 import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { buildBirthdaySpec, birthdayVars, fillBirthday } from "../_shared/birthday-coupon.ts";
+import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 
 const MAX_FAILED_ATTEMPTS_PER_DAY = 3;
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
@@ -123,10 +124,12 @@ Deno.serve(async (req) => {
     // Dia de hoje em Brasília (o runtime roda em UTC: antes disparava às 21h do dia anterior).
     const { month: todayMonth, day: todayDay } = brtParts();
     let totalProcessed = 0;
+    const storeHostsFor = storeHostsLoader(supabase);
 
     for (const config of configs) {
       try {
         const tenantId = config.tenant_id;
+        const storeHosts = await storeHostsFor(tenantId); // links da loja nas mensagens saem com utm_campaign=crm-aniversario
         const integrationId = config.integration_id;
         const storeType = config.store_integration?.type;
 
@@ -332,7 +335,7 @@ Deno.serve(async (req) => {
               // Legacy {…} placeholders (backward compatibility)
               .replace(/\{nome\}/g, customer.name)
               .replace(/\{primeiro_nome\}/g, firstName);
-            const message = fillBirthday(messageBase, { ...vars, cupom: couponCode, validade: String(config.coupon_duration_days) });
+            const message = tagStoreLinks(fillBirthday(messageBase, { ...vars, cupom: couponCode, validade: String(config.coupon_duration_days) }), storeHosts, { campaign: 'crm-aniversario' });
 
             let sent = false;
             let waSent = false, emailSent = false;
@@ -385,7 +388,7 @@ Deno.serve(async (req) => {
                     .replace(/\{\{cliente_primeiro_nome\}\}/g, firstName)
                     .replace(/\{nome\}/g, customer.name)
                     .replace(/\{primeiro_nome\}/g, firstName);
-                  const emailBody = fillBirthday(emailBodyBase, { ...vars, cupom: couponCode, validade: String(config.coupon_duration_days) });
+                  const emailBody = tagStoreLinks(fillBirthday(emailBodyBase, { ...vars, cupom: couponCode, validade: String(config.coupon_duration_days) }), storeHosts, { campaign: 'crm-aniversario', source: 'email' });
 
                   // link de descadastro (obrigatório): quem clicar entra na lista de supressão
                   const unsub = await unsubscribeFor(supabase, supabaseUrl, tenantId, 'birthday', customer.email, customer.name);
