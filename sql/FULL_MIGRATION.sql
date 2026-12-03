@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict o6riizDeVz9Ro1AKHdG4bprXJzosBQtzBgc889owbYzYuqXFgifdrLQpwvvA93l
+\restrict 9eUqM1oz0ejGy8M3KRbIS4EafDrCB2T5W6lIrwxaSJh45oDyg6N7OmoOM0Tou7t
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -4752,8 +4752,8 @@ DECLARE
   _store text;
   _who text;
 BEGIN
-  -- já estava pendente com o mesmo responsável: não é novidade
-  IF TG_OP = 'UPDATE' AND OLD.status = 'pending' AND OLD.assigned_to IS NOT DISTINCT FROM NEW.assigned_to THEN
+  -- já estava pendente: não é novidade (inclusive quando só muda o responsável, como na 1ª resposta do atendente)
+  IF TG_OP = 'UPDATE' AND OLD.status = 'pending' THEN
     RETURN NULL;
   END IF;
   IF EXISTS (SELECT 1 FROM public.push_outbox o
@@ -16950,7 +16950,7 @@ CREATE TRIGGER trg_push_bling_sale AFTER INSERT ON public.bling_orders FOR EACH 
 -- Name: conversations trg_push_handoff; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_push_handoff AFTER INSERT OR UPDATE OF status, assigned_to ON public.conversations FOR EACH ROW WHEN ((((new.status)::text = 'pending'::text) AND (new.closed_at IS NULL))) EXECUTE FUNCTION public.push_enqueue_handoff();
+CREATE TRIGGER trg_push_handoff AFTER INSERT OR UPDATE OF status ON public.conversations FOR EACH ROW WHEN ((((new.status)::text = 'pending'::text) AND (new.closed_at IS NULL))) EXECUTE FUNCTION public.push_enqueue_handoff();
 
 
 --
@@ -25336,5 +25336,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict o6riizDeVz9Ro1AKHdG4bprXJzosBQtzBgc889owbYzYuqXFgifdrLQpwvvA93l
+\unrestrict 9eUqM1oz0ejGy8M3KRbIS4EafDrCB2T5W6lIrwxaSJh45oDyg6N7OmoOM0Tou7t
 
