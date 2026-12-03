@@ -15244,6 +15244,11 @@ export type Database = {
         }[]
       }
       push_brl: { Args: { _v: number }; Returns: string }
+      push_li_is_cod: { Args: { _raw: Json }; Returns: boolean }
+      push_li_order_notifies: {
+        Args: { _raw: Json; _status: string }
+        Returns: boolean
+      }
       push_short_name: { Args: { _name: string }; Returns: string }
       recompute_coupon_usage: {
         Args: { p_code: string; p_integration_id: string }

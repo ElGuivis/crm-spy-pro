@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9eUqM1oz0ejGy8M3KRbIS4EafDrCB2T5W6lIrwxaSJh45oDyg6N7OmoOM0Tou7t
+\restrict BS3jvLROVXtEHCFgulyiPlx8bJvvIjcn8Gum6sO2dfECiP1znuZ3rtS4OMotZR2
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -4840,7 +4840,8 @@ BEGIN
   VALUES (
     NEW.tenant_id, 'sale',
     '💰 Nova venda · ' || public.push_brl(_total),
-    concat_ws(' · ', _store, 'Pedido #' || NEW.order_number, public.push_short_name(NEW.raw_json->'cliente'->>'nome'), 'Loja Integrada'),
+    concat_ws(' · ', _store, 'Pedido #' || NEW.order_number, public.push_short_name(NEW.raw_json->'cliente'->>'nome'), 'Loja Integrada',
+              CASE WHEN public.push_li_is_cod(NEW.raw_json) THEN 'pagamento na entrega' END),
     '/sales/' || NEW.integration_id, 'sale-' || NEW.id, 'li_orders', NEW.id, 'sale:li:' || NEW.id
   )
   ON CONFLICT (dedupe_key) DO NOTHING;
@@ -4849,6 +4850,34 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'push_enqueue_li_sale (pedido %): %', NEW.id, SQLERRM;
   RETURN NULL;
 END
+$$;
+
+
+--
+-- Name: push_li_is_cod(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.push_li_is_cod(_raw jsonb) RETURNS boolean
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'public'
+    AS $$
+  SELECT coalesce(_raw->'pagamentos'->0->'forma_pagamento'->>'codigo', '') ~* 'entrega'
+      OR coalesce(_raw->'pagamentos'->0->'forma_pagamento'->>'nome', '') ~* 'na entrega'
+$$;
+
+
+--
+-- Name: push_li_order_notifies(text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.push_li_order_notifies(_status text, _raw jsonb) RETURNS boolean
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'public'
+    AS $$
+  -- venda (mesma regra do dashboard) OU pagamento na entrega ainda não pago, desde que não cancelado/devolvido
+  SELECT public.li_status_is_sale(_status)
+      OR (public.push_li_is_cod(_raw) AND _status IS NOT NULL
+          AND _status !~* '(cancel|devolvid|chargeback|estorn|reembols|recusad|n[aã]o aprovad)')
 $$;
 
 
@@ -16964,14 +16993,14 @@ CREATE TRIGGER trg_push_inbound_message AFTER INSERT ON public.messages FOR EACH
 -- Name: li_orders trg_push_li_sale_insert; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_push_li_sale_insert AFTER INSERT ON public.li_orders FOR EACH ROW WHEN (public.li_status_is_sale(new.status_name)) EXECUTE FUNCTION public.push_enqueue_li_sale();
+CREATE TRIGGER trg_push_li_sale_insert AFTER INSERT ON public.li_orders FOR EACH ROW WHEN (public.push_li_order_notifies(new.status_name, new.raw_json)) EXECUTE FUNCTION public.push_enqueue_li_sale();
 
 
 --
 -- Name: li_orders trg_push_li_sale_update; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_push_li_sale_update AFTER UPDATE OF status_name ON public.li_orders FOR EACH ROW WHEN ((public.li_status_is_sale(new.status_name) AND (NOT public.li_status_is_sale(old.status_name)))) EXECUTE FUNCTION public.push_enqueue_li_sale();
+CREATE TRIGGER trg_push_li_sale_update AFTER UPDATE OF status_name, raw_json ON public.li_orders FOR EACH ROW WHEN ((public.push_li_order_notifies(new.status_name, new.raw_json) AND (NOT public.push_li_order_notifies(old.status_name, old.raw_json)))) EXECUTE FUNCTION public.push_enqueue_li_sale();
 
 
 --
@@ -25336,5 +25365,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9eUqM1oz0ejGy8M3KRbIS4EafDrCB2T5W6lIrwxaSJh45oDyg6N7OmoOM0Tou7t
+\unrestrict BS3jvLROVXtEHCFgulyiPlx8bJvvIjcn8Gum6sO2dfECiP1znuZ3rtS4OMotZR2
 
