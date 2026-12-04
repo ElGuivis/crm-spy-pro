@@ -49,8 +49,28 @@ export function composeCollage(imgs: Image[]): Image {
   return canvas;
 }
 
+/**
+ * Foto do nosso Storage (as do Bling, copiadas em até 2000 px): pede ao imgproxy do servidor a versão já reduzida para
+ * MAX_SIDE (o imgproxy não amplia foto menor). Decodificar e reduzir a original em JavaScript gastava ~2,4 s de CPU por
+ * produto e o runtime cancelava o envio ("CPU time hard limit", 04/12/2026); assim fica em ~0,7 s, com a mesma imagem final.
+ */
+export function collageSourceUrl(url: string): string {
+  const m = url.match(/^(https:\/\/[^/?#]+)\/storage\/v1\/object\/public\/([^?#]+)$/i);
+  return m ? `${m[1]}/storage/v1/render/image/public/${m[2]}?width=${MAX_SIDE}&height=${MAX_SIDE}&resize=contain&quality=95` : url;
+}
+
+async function fetchPhoto(url: string): Promise<Response> {
+  const reduced = collageSourceUrl(url);
+  if (reduced !== url) {
+    const res = await fetch(reduced, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (res?.ok) return res;
+    await res?.body?.cancel(); // sem a versão reduzida: tenta a original
+  }
+  return fetch(url, { signal: AbortSignal.timeout(10_000) });
+}
+
 async function load(url: string): Promise<Image> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  const res = await fetchPhoto(url);
   if (!res.ok) throw new Error(`foto indisponível (HTTP ${res.status})`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.length > COLLAGE_MAX_SOURCE_BYTES) throw new Error("foto grande demais para a colagem");

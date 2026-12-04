@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { Image } from "https://deno.land/x/imagescript@1.3.0/mod.ts";
-import { composeCollage } from "./catalog-collage.ts";
+import { collageSourceUrl, composeCollage } from "./catalog-collage.ts";
 import { resampleLanczos } from "./image-resample.ts";
 
 const photo = (w: number, h: number, color: number) => new Image(w, h).fill(color);
@@ -72,4 +72,15 @@ Deno.test("resampleLanczos: usa só o retângulo de origem pedido (recorte)", ()
 Deno.test("resampleLanczos: transparência é achatada sobre branco", () => {
   const img = new Image(20, 20).fill(0x00000000); // totalmente transparente
   assertEquals(rgb(resampleLanczos(img, 0, 0, 20, 20, 10, 10), 5, 5), [255, 255, 255]);
+});
+
+Deno.test("collageSourceUrl: foto do nosso Storage vem reduzida pelo imgproxy; as outras ficam como estão", () => {
+  assertEquals(
+    collageSourceUrl("https://api.spypro.com.br/storage/v1/object/public/product-images/t1/bling/abc.jpg"),
+    "https://api.spypro.com.br/storage/v1/render/image/public/product-images/t1/bling/abc.jpg?width=1200&height=1200&resize=contain&quality=95",
+  );
+  const li = "https://cdn.awsli.com.br/777/777259/produto/391746992/foto.jpg";
+  assertEquals(collageSourceUrl(li), li);
+  const withQuery = "https://api.spypro.com.br/storage/v1/object/public/product-images/a.jpg?v=2";
+  assertEquals(collageSourceUrl(withQuery), withQuery);
 });
