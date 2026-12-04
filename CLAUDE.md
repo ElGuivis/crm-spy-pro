@@ -122,6 +122,10 @@ Edge function `supabase/functions/li-sync/index.ts`. Body:
 - Loop interno até `last_offset = 0` ou deadline.
 - Quando todos os entityTypes terminam (`last_offset = 0`), `runFullSync` chama `registerWebhooks()` registrando em `https://api.awsli.com.br/webhooks/v1/{cliente,produto,pedido}` apontando para `${SUPABASE_URL}/functions/v1/li-webhook`. Token salvo em `integrations.metadata.webhook_token`.
 
+### Rodada automática (`li-job-processor`, cron 5 min) em fila (04/12/2026)
+
+O cron só monta a fila (`li-job-processor/chain.ts`): cada etapa (`orders` → `customers` → `products` → `coupons`, de todas as lojas nessa ordem) roda numa **chamada própria**, que chama a função de novo com o resto da fila ao terminar; etapa não começa depois de 4 min (a próxima rodada pega). Cada etapa grava seu `last_sync_<etapa>_at` ao terminar; a regra do intervalo tem 4 min de folga (sem ela, 5 min virava 10). **Por quê:** o runtime dá ~3 s de CPU por processo; chamadas seguidas da mesma função reaproveitam o processo até ~1 s de CPU, e chamadas **simultâneas** dividem o mesmo limite (medido no edge-runtime v1.76.2). A rodada inteira numa chamada morria na Use Chronic desde 01/12. Medido depois: rodada completa em 1:50–2:50, sem corte. Armadilhas achadas: consulta que baixa "todos os ids" para comparar volta no máximo **1.000 linhas** (PostgREST `PGRST_DB_MAX_ROWS`): conferir com `count` + `.in()` por página; `/v1/cliente` não tem ordem nem filtro (`since_id` é ignorado); `/v1/produto` vem do mais novo para o mais velho (produto novo = 1ª página). A tabela `li_sync_jobs` (retomada de jobs) não existe: `resumeStuckJobs` falha calado.
+
 ### Tabela `li_sync_state` — colunas REAIS
 
 ```
