@@ -19,7 +19,9 @@ export async function syncNewCustomers(
 ): Promise<{ success: boolean; synced: number; errors: string[] }> {
   const errors: string[] = [];
   let synced = 0;
-  const MAX_SYNC_PER_EXECUTION = 500; // Limit per execution to avoid timeout
+  // Cada cliente novo custa uma chamada de detalhe (limite da loja: 100 chamadas/min); o resto entra pela reconciliação
+  // e junto com os pedidos.
+  const MAX_SYNC_PER_EXECUTION = 50;
   const BATCH_SIZE = 50; // API pagination size (a API da Loja Integrada responde 400 para limit > 50)
 
   if (!tenantId || !integrationId) {
@@ -39,20 +41,26 @@ export async function syncNewCustomers(
     const countData = await countResponse.json();
     const totalApiCustomers = countData.meta?.total_count || 0;
 
-    // Get all existing loja_integrada_customer_ids from DB for this integration
-    const { data: existingCustomers, error: fetchError } = await supabase
+    // Contagem no banco. Até 04/12/2026 o código baixava TODOS os ids para comparar, mas o PostgREST devolve no
+    // máximo 1.000 linhas: com 15,9 mil clientes, toda rodada achava ~15 mil "faltando" e baixava de novo 500 clientes
+    // que já existiam (500 chamadas à loja), e a rodada passava do limite de CPU do runtime.
+    const { count: dbCustomerCount, error: countError } = await supabase
       .from('li_customers')
-      .select('loja_integrada_customer_id')
+      .select('id', { count: 'exact', head: true })
       .eq('integration_id', integrationId);
 
-    if (fetchError) {
-      throw new Error(`DB fetch error: ${fetchError.message}`);
+    if (countError) {
+      throw new Error(`DB count error: ${countError.message}`);
     }
 
-    const existingLiIds = new Set((existingCustomers || []).map((c: Record<string, unknown>) => Number(c.loja_integrada_customer_id)));
-    const dbCustomerCount = existingLiIds.size;
-    
-    log.info(`[CUSTOMERS] API: ${totalApiCustomers}, DB: ${dbCustomerCount}, Missing: ${totalApiCustomers - dbCustomerCount}`);
+    const missing = totalApiCustomers - (dbCustomerCount ?? 0);
+    log.info(`[CUSTOMERS] API: ${totalApiCustomers}, DB: ${dbCustomerCount}, Missing: ${missing}`);
+    if (missing <= 0) {
+      return { success: true, synced: 0, errors: [] };
+    }
+
+    // Ids da loja já salvos, conferidos página a página (a lista da API não tem ordem nem filtro de data)
+    const existingLiIds = new Set<number>();
 
     // Iterate through API pages to find missing customers
     let offset = 0;
@@ -79,6 +87,16 @@ export async function syncNewCustomers(
       }
 
       // Filter to only customers not in our database
+      const pageIds = customers.map((c: Record<string, unknown>) => Number(c.id));
+      const { data: pageExisting, error: pageError } = await supabase
+        .from('li_customers')
+        .select('loja_integrada_customer_id')
+        .eq('integration_id', integrationId)
+        .in('loja_integrada_customer_id', pageIds);
+      if (pageError) {
+        throw new Error(`DB fetch error: ${pageError.message}`);
+      }
+      for (const c of pageExisting || []) existingLiIds.add(Number((c as Record<string, unknown>).loja_integrada_customer_id));
       const newCustomers = customers.filter((c: Record<string, unknown>) => !existingLiIds.has(Number(c.id)));
       
       if (newCustomers.length === 0) {

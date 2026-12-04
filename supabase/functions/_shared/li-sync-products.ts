@@ -14,54 +14,42 @@ const LI_API_BASE = "https://api.awsli.com.br/v1";
 /** estoque_quantidade do JSON do produto ("2.000" ou 2) → número ≥ 0 */
 const jsonStock = (v: unknown): number => Math.max(Number(v) || 0, 0);
 
+/** Produtos por rodada: os mais antigos primeiro, então a rodada seguinte continua de onde esta parou. */
+export const PRODUCT_UPDATE_BATCH = 100;
+
 export async function updateProductInfo(
   supabase: ServiceClient,
   authHeader: string,
   tenantId: string | null,
-  integrationId: string
+  integrationId: string,
+  limit = PRODUCT_UPDATE_BATCH,
 ): Promise<{ success: boolean; updated: number; errors: string[] }> {
   const errors: string[] = [];
   let updated = 0;
 
   try {
-    // Get products that were synced more than 5 minutes ago, prioritize oldest
-    // Reduced from 15 minutes to 5 minutes for near real-time sync
+    // Produtos atualizados há mais de 5 min, os mais antigos primeiro.
+    // (Até 04/12/2026 eram duas consultas iguais, "150 filhos" + "50 pais", sem filtro de filho/pai: os 50 primeiros
+    // eram atualizados duas vezes por rodada e a rodada passava do limite de CPU.)
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    
-    // PRIORITIZE child products (variations) as they contain the real stock
-    // Fetch 150 child products (75%) and 50 parent products (25%)
-    const { data: childProducts, error: childError } = await supabase
+    const { data: productsToUpdate, error: fetchError } = await supabase
       .from('li_products')
       .select('id, loja_integrada_product_id, name')
       .eq('integration_id', integrationId)
       .lt('updated_at_local', fiveMinutesAgo)
       .order('updated_at_local', { ascending: true })
-      .limit(150);
+      .limit(limit);
 
-    const { data: parentProducts, error: parentError } = await supabase
-      .from('li_products')
-      .select('id, loja_integrada_product_id, name')
-      .eq('integration_id', integrationId)
-      .lt('updated_at_local', fiveMinutesAgo)
-      .order('updated_at_local', { ascending: true })
-      .limit(50);
-
-    if (childError) {
-      throw new Error(`DB error (children): ${childError.message}`);
-    }
-    if (parentError) {
-      throw new Error(`DB error (parents): ${parentError.message}`);
+    if (fetchError) {
+      throw new Error(`DB error: ${fetchError.message}`);
     }
 
-    // Combine: children first (they have real stock), then parents
-    const productsToUpdate = [...(childProducts || []), ...(parentProducts || [])];
-
-    if (productsToUpdate.length === 0) {
+    if (!productsToUpdate || productsToUpdate.length === 0) {
       log.info('[PRODUCT-UPDATE] No products need updating');
       return { success: true, updated: 0, errors: [] };
     }
 
-    log.info(`[PRODUCT-UPDATE] Updating ${productsToUpdate.length} products (${childProducts?.length || 0} children, ${parentProducts?.length || 0} parents)`);
+    log.info(`[PRODUCT-UPDATE] Updating ${productsToUpdate.length} products`);
 
     for (const product of productsToUpdate) {
       try {
@@ -187,37 +175,16 @@ export async function syncNewProducts(
   const errors: string[] = [];
   let synced = 0;
 
+  if (!integrationId) {
+    return { success: false, synced: 0, errors: ['Missing integration_id'] };
+  }
+
   try {
-    // Get count from API
-    const countResponse = await fetch(`${LI_API_BASE}/produto?limit=1`, {
-      headers: { 'Authorization': authHeader }
-    });
-
-    if (!countResponse.ok) {
-      throw new Error(`API error: ${countResponse.status}`);
-    }
-
-    const countData = await countResponse.json();
-    const totalApiProducts = countData.meta?.total_count || 0;
-
-    // Get count from DB
-    const { count: dbProductCount } = await supabase
-      .from('li_products')
-      .select('*', { count: 'exact', head: true });
-
-    const diff = totalApiProducts - (dbProductCount || 0);
-    log.info(`[PRODUCTS] API: ${totalApiProducts}, DB: ${dbProductCount}, Diff: ${diff}`);
-
-    if (diff <= 0) {
-      return { success: true, synced: 0, errors: [] };
-    }
-
-    // Fetch the last X products
-    // A API da Loja Integrada responde 400 para limit > 50; o histórico fica com a reconciliação/sync completo
-    const productsToFetch = Math.min(diff + 5, 50);
-    const offset = Math.max(0, totalApiProducts - productsToFetch);
-
-    const response = await fetch(`${LI_API_BASE}/produto?limit=${productsToFetch}&offset=${offset}`, {
+    // A lista /produto vem do MAIS NOVO para o mais velho (conferido em 04/12/2026: offset 0 = maiores ids), então os
+    // produtos novos estão na primeira página. Até 04/12 o código comparava a contagem da API com a de TODAS as lojas
+    // (diferença sempre negativa: nunca buscava) e, quando buscava, pegava a última página (a dos mais antigos).
+    // Uma chamada só por rodada; o histórico fica com a reconciliação/sync completo. (A API responde 400 para limit > 50.)
+    const response = await fetch(`${LI_API_BASE}/produto?limit=50&offset=0`, {
       headers: { 'Authorization': authHeader }
     });
 
@@ -228,12 +195,14 @@ export async function syncNewProducts(
     const data = await response.json();
     const products = data.objects || [];
 
-    // Get existing product IDs from DB
+    // Quais desses já existem NESTA integração
     const productLiIds = products.map((p: Record<string, unknown>) => Number(p.id));
-    const { data: existingProducts } = await supabase
+    const { data: existingProducts, error: existingError } = await supabase
       .from('li_products')
       .select('loja_integrada_product_id')
+      .eq('integration_id', integrationId)
       .in('loja_integrada_product_id', productLiIds);
+    if (existingError) throw new Error(`DB error: ${existingError.message}`);
 
     const existingLiIds = new Set((existingProducts || []).map((p: Record<string, unknown>) => Number(p.loja_integrada_product_id)));
 
