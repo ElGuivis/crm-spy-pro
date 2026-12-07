@@ -12,7 +12,7 @@ const ALL = "__all";
 
 function Certainty({ evidence }: { evidence: OriginEvidence }) {
   if (evidence === "cupom" || evidence === "link") return <Badge variant="secondary" className="font-normal">Certa</Badge>;
-  if (evidence === "mensagem") return <Badge variant="outline" className="font-normal">Provável</Badge>;
+  if (evidence === "mensagem" || evidence === "ga4") return <Badge variant="outline" className="font-normal">Provável</Badge>;
   return <span className="text-xs text-muted-foreground">Sem rastro</span>;
 }
 

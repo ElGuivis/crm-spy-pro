@@ -167,6 +167,7 @@ These are called by pg_cron or other edge functions, never directly by users.
 | bulk-reply-scheduled | Cron (2 min): sends bulk-campaign auto-replies scheduled for the campaign window; resends stuck `sending` |
 | push-dispatch | pg_net trigger on `push_outbox` + cron (1 min, only with pending queue): sends Web Push notifications (sale, attendance, test) to `push_subscriptions` (VAPID keys in functions.env) |
 | cashback-reminder-processor | Cron: cashback reminders |
+| ga4-order-sources | Cron (6 h): reads in GA4 the session source of each purchase (transactionId = LI order number) into `ga4_order_sources`; read-only on GA4, only the tenant that owns the property (GA4_TENANT_ID) |
 | cashback-release | Cron (15 min): libera créditos de cashback vencidos e desativa cupons de pedidos cancelados/devolvidos |
 | conversation-inactivity-processor | Cron: inactivity timeouts |
 | flow-runner | Called only by `whatsapp-webhook` (service_role) via `_shared/wa-webhook-flow-handler.ts`; no frontend caller, no CORS |

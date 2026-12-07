@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict vaasZaJ5GqET8nGiWAFfN1z70XOWEdbjfTdQSEarLTRLl1mIWmNRUIMvKkRQKjr
+\restrict JsGwJBR8y9C4iUVFU0VwQlC0d3ztNGvxYQ3shVwUGjoMJr8fcFxRCkqF1JmsWT5
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -1762,6 +1762,36 @@ $$;
 
 
 --
+-- Name: ga4_origin_channel(text, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ga4_origin_channel(_source text, _medium text, _campaign text, _channel_group text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    SET search_path TO ''
+    AS $_$
+  SELECT CASE
+    WHEN c LIKE 'crm-aniversario%' THEN 'aniversario'
+    WHEN c LIKE 'crm-cashback%' THEN 'cashback'
+    WHEN c LIKE 'crm-reativacao%' THEN 'reativacao'
+    WHEN c LIKE 'crm-disparo%' THEN 'disparo'
+    WHEN c ~ '-crm$' THEN 'recuperacao'
+    WHEN c ~ '^(carrinho|produto|pedido)-abandonad' THEN 'loja_automatica'
+    WHEN s LIKE '%google%' AND m IN ('cpc', 'ppc', 'paid') THEN 'google_ads'
+    WHEN g = 'organic shopping' THEN 'google_shopping'
+    WHEN g = 'organic search' OR m = 'organic' THEN 'busca_gratis'
+    WHEN s LIKE '%instagram%' THEN 'instagram'
+    WHEN g IN ('organic social', 'paid social') THEN 'rede_social'
+    WHEN g = 'email' OR m = 'email' THEN 'email'
+    WHEN s LIKE '%whatsapp%' OR s LIKE '%wa.me%' THEN 'whatsapp_link'
+    WHEN g = 'referral' OR m = 'referral' THEN 'outro_site'
+    WHEN m IN ('cpc', 'ppc', 'paid', 'display') THEN 'outro_link'
+  END
+  FROM (SELECT lower(coalesce(_source, '')) AS s, lower(coalesce(_medium, '')) AS m,
+               lower(coalesce(_campaign, '')) AS c, lower(coalesce(_channel_group, '')) AS g) x
+$_$;
+
+
+--
 -- Name: get_ab_winner_candidates(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3482,6 +3512,12 @@ BEGIN
     JOIN public.contacts ct ON ct.id = cv.contact_id
     WHERE cv.tenant_id = _tenant_id AND cv.source = 'organic' AND cv.created_at >= _since - interval '15 days'
   ),
+  ga4 AS MATERIALIZED (
+    SELECT g.transaction_id, g.session_source, g.session_medium, g.first_source, g.first_medium,
+           public.ga4_origin_channel(g.session_source, g.session_medium, g.session_campaign, g.session_channel_group) AS channel
+    FROM public.ga4_order_sources g
+    WHERE g.tenant_id = _tenant_id AND g.transaction_id IN (SELECT order_number FROM ord)
+  ),
   tagged AS (
     SELECT min(o.created_at_remote) AS at FROM public.li_orders o
     WHERE o.tenant_id = _tenant_id AND o.created_at_remote >= _since AND nullif(btrim(o.raw_json->>'utm_campaign'), '') IS NOT NULL
@@ -3505,6 +3541,8 @@ BEGIN
   ),
   enriched AS (
     SELECT o.*, cp.origin_type, lt.channel AS touch_channel, lt.via AS touch_via, lt.at AS touch_at,
+           ga.channel AS ga4_channel, ga.session_source AS ga4_source, ga.session_medium AS ga4_medium,
+           ga.first_source AS ga4_first_source, ga.first_medium AS ga4_first_medium,
            CASE
              WHEN o.utm IS NULL THEN NULL
              WHEN o.utm ~ '^\d{5,}' THEN 'google_ads'
@@ -3528,6 +3566,7 @@ BEGIN
            END AS coupon_channel
     FROM ord o
     LEFT JOIN coupons cp ON cp.code = o.coupon
+    LEFT JOIN ga4 ga ON ga.transaction_id = o.order_number
     LEFT JOIN LATERAL (
       SELECT t.channel, t.via, t.at
       FROM touches t
@@ -3539,11 +3578,13 @@ BEGIN
   ),
   cls AS (
     SELECT e.*,
-           coalesce(e.coupon_channel, e.link_channel, e.touch_channel, CASE WHEN e.coupon IS NOT NULL THEN 'cupom_loja' END, 'sem_rastro') AS channel,
+           coalesce(e.coupon_channel, e.link_channel, e.touch_channel, e.ga4_channel,
+                    CASE WHEN e.coupon IS NOT NULL THEN 'cupom_loja' END, 'sem_rastro') AS channel,
            CASE
              WHEN e.coupon_channel IS NOT NULL THEN 'cupom'
              WHEN e.link_channel IS NOT NULL THEN 'link'
              WHEN e.touch_channel IS NOT NULL THEN 'mensagem'
+             WHEN e.ga4_channel IS NOT NULL THEN 'ga4'
              WHEN e.coupon IS NOT NULL THEN 'cupom_loja'
              ELSE 'nenhum'
            END AS evidence
@@ -3561,13 +3602,15 @@ BEGIN
     -- 1º pedido do período (pago ou não) com etiqueta: antes dele a loja não gravava a origem (Use Chronic: 12/11/2026)
     'first_tagged_at', (SELECT min(t.at) FROM tagged t),
     'untagged_before_first', (SELECT count(*) FROM ord WHERE utm IS NULL AND at < (SELECT min(t.at) FROM tagged t)),
+    -- última leitura do GA4 (null = loja sem GA4 ligado)
+    'ga4_updated_at', (SELECT max(g.fetched_at) FROM public.ga4_order_sources g WHERE g.tenant_id = _tenant_id),
     'orders_total', (SELECT count(*) FROM cls),
     'revenue_total', (SELECT coalesce(sum(revenue), 0) FROM cls),
-    -- certa = cupom do CRM ou link marcado; provável = só mensagem nossa antes; desconhecida = cupom da loja ou nada
+    -- certa = cupom do CRM ou link marcado; provável = mensagem nossa antes ou origem vista pelo GA4; desconhecida = cupom da loja ou nada
     'confidence', (
       SELECT coalesce(jsonb_object_agg(s.lvl, jsonb_build_object('orders', s.n, 'revenue', s.rev)), '{}'::jsonb)
       FROM (
-        SELECT CASE WHEN evidence IN ('cupom', 'link') THEN 'certa' WHEN evidence = 'mensagem' THEN 'provavel' ELSE 'desconhecida' END AS lvl,
+        SELECT CASE WHEN evidence IN ('cupom', 'link') THEN 'certa' WHEN evidence IN ('mensagem', 'ga4') THEN 'provavel' ELSE 'desconhecida' END AS lvl,
                count(*) AS n, sum(revenue) AS rev
         FROM cls GROUP BY 1
       ) s
@@ -3585,7 +3628,9 @@ BEGIN
                'number', x.order_number, 'at', x.at, 'revenue', x.revenue, 'first_name', x.first_name,
                'channel', x.channel, 'evidence', x.evidence, 'utm', x.utm, 'coupon', x.coupon, 'coupon_origin', x.origin_type,
                'google_campaign', (SELECT cm.name FROM camps cm WHERE cm.id = x.utm),
-               'touch_channel', x.touch_channel, 'touch_via', x.touch_via, 'touch_at', x.touch_at
+               'touch_channel', x.touch_channel, 'touch_via', x.touch_via, 'touch_at', x.touch_at,
+               'ga4_source', x.ga4_source, 'ga4_medium', x.ga4_medium,
+               'ga4_first_source', x.ga4_first_source, 'ga4_first_medium', x.ga4_first_medium
              ) ORDER BY x.at DESC), '[]'::jsonb)
       FROM (SELECT * FROM cls ORDER BY at DESC LIMIT 500) x
     )
@@ -8328,6 +8373,25 @@ CREATE TABLE public.function_metrics (
 
 
 --
+-- Name: ga4_order_sources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ga4_order_sources (
+    tenant_id uuid NOT NULL,
+    transaction_id text NOT NULL,
+    purchase_date date,
+    session_source text,
+    session_medium text,
+    session_campaign text,
+    session_channel_group text,
+    first_source text,
+    first_medium text,
+    revenue numeric(12,2),
+    fetched_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: generated_coupons; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -12522,6 +12586,14 @@ ALTER TABLE ONLY public.email_unsubscribe_tokens
 
 ALTER TABLE ONLY public.function_metrics
     ADD CONSTRAINT function_metrics_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ga4_order_sources ga4_order_sources_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ga4_order_sources
+    ADD CONSTRAINT ga4_order_sources_pkey PRIMARY KEY (tenant_id, transaction_id);
 
 
 --
@@ -18800,6 +18872,14 @@ ALTER TABLE ONLY public.function_metrics
 
 
 --
+-- Name: ga4_order_sources ga4_order_sources_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ga4_order_sources
+    ADD CONSTRAINT ga4_order_sources_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
 -- Name: generated_coupons generated_coupons_config_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -23827,6 +23907,12 @@ CREATE POLICY email_unsubscribe_tokens_tenant_update ON public.email_unsubscribe
 ALTER TABLE public.function_metrics ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ga4_order_sources; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ga4_order_sources ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: generated_coupons; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -25596,5 +25682,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict vaasZaJ5GqET8nGiWAFfN1z70XOWEdbjfTdQSEarLTRLl1mIWmNRUIMvKkRQKjr
+\unrestrict JsGwJBR8y9C4iUVFU0VwQlC0d3ztNGvxYQ3shVwUGjoMJr8fcFxRCkqF1JmsWT5
 

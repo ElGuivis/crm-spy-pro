@@ -8,7 +8,7 @@ import type { OriginConfidence, SalesOriginReport } from "@/lib/sales-origin";
 // azul forte = certa, azul claro = provável, cinza = desconhecida (rampa ordinal validada em claro e escuro)
 const LEVELS: Array<{ key: OriginConfidence; label: string; hint: string; color: string; darkText?: boolean }> = [
   { key: "certa", label: "Origem certa", hint: "cupom enviado pelo CRM ou link com etiqueta", color: "var(--origin-certa)" },
-  { key: "provavel", label: "Provável", hint: "recebeu mensagem nossa nos 15 dias antes, sem link nem cupom", color: "var(--origin-provavel)", darkText: true },
+  { key: "provavel", label: "Provável", hint: "recebeu mensagem nossa nos 15 dias antes ou o Google Analytics viu de onde veio a visita, sem link nem cupom", color: "var(--origin-provavel)", darkText: true },
   { key: "desconhecida", label: "Sem rastro", hint: "nada no pedido diz de onde veio", color: "var(--origin-desconhecida)", darkText: true },
 ];
 export const ORIGIN_VIZ_VARS =

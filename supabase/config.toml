@@ -476,6 +476,10 @@ verify_jwt = false
 # AUTHENTICATED — in-code auth via requireUserAuth (+ is_tenant_admin)
 verify_jwt = false
 
+[functions.ga4-order-sources]
+# Cron (6 h, requireInternalAuth): origem da visita de cada compra no GA4 -> ga4_order_sources (aba Origem das vendas)
+verify_jwt = false
+
 [functions.ga4-monthly]
 # Usuário autenticado (requireUserAuth); só responde para a loja dona da propriedade GA4
 verify_jwt = false

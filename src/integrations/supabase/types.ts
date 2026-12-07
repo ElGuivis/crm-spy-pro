@@ -4745,6 +4745,56 @@ export type Database = {
           },
         ]
       }
+      ga4_order_sources: {
+        Row: {
+          fetched_at: string
+          first_medium: string | null
+          first_source: string | null
+          purchase_date: string | null
+          revenue: number | null
+          session_campaign: string | null
+          session_channel_group: string | null
+          session_medium: string | null
+          session_source: string | null
+          tenant_id: string
+          transaction_id: string
+        }
+        Insert: {
+          fetched_at?: string
+          first_medium?: string | null
+          first_source?: string | null
+          purchase_date?: string | null
+          revenue?: number | null
+          session_campaign?: string | null
+          session_channel_group?: string | null
+          session_medium?: string | null
+          session_source?: string | null
+          tenant_id: string
+          transaction_id: string
+        }
+        Update: {
+          fetched_at?: string
+          first_medium?: string | null
+          first_source?: string | null
+          purchase_date?: string | null
+          revenue?: number | null
+          session_campaign?: string | null
+          session_channel_group?: string | null
+          session_medium?: string | null
+          session_source?: string | null
+          tenant_id?: string
+          transaction_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ga4_order_sources_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       generated_coupons: {
         Row: {
           config_id: string | null
@@ -14691,6 +14741,15 @@ export type Database = {
         Returns: undefined
       }
       functions_base_url: { Args: never; Returns: string }
+      ga4_origin_channel: {
+        Args: {
+          _campaign: string
+          _channel_group: string
+          _medium: string
+          _source: string
+        }
+        Returns: string
+      }
       get_ab_winner_candidates: {
         Args: never
         Returns: {
