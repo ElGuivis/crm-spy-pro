@@ -6759,7 +6759,7 @@ CREATE TABLE public.abandonment_flows (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     enabled_at timestamp with time zone,
-    skip_recent_buyer_days integer DEFAULT 3 NOT NULL,
+    skip_recent_buyer_days integer DEFAULT 7 NOT NULL,
     CONSTRAINT abandonment_flows_cooldown_days_check CHECK (((cooldown_days >= 0) AND (cooldown_days <= 60))),
     CONSTRAINT abandonment_flows_kind_check CHECK ((kind = ANY (ARRAY['cart'::text, 'browse'::text, 'order'::text, 'welcome'::text]))),
     CONSTRAINT abandonment_flows_max_event_age_hours_check CHECK (((max_event_age_hours >= 1) AND (max_event_age_hours <= 720))),
