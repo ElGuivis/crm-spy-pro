@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict l9sTqnAd2M6OkjCUDMdFizS5fCOWw7fcYfHOO74NDTT4hVKRc4K1rhQJcaLhYhX
+\restrict vaasZaJ5GqET8nGiWAFfN1z70XOWEdbjfTdQSEarLTRLl1mIWmNRUIMvKkRQKjr
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -3482,6 +3482,10 @@ BEGIN
     JOIN public.contacts ct ON ct.id = cv.contact_id
     WHERE cv.tenant_id = _tenant_id AND cv.source = 'organic' AND cv.created_at >= _since - interval '15 days'
   ),
+  tagged AS (
+    SELECT min(o.created_at_remote) AS at FROM public.li_orders o
+    WHERE o.tenant_id = _tenant_id AND o.created_at_remote >= _since AND nullif(btrim(o.raw_json->>'utm_campaign'), '') IS NOT NULL
+  ),
   coupons AS (
     SELECT DISTINCT ON (upper(g.coupon_code)) upper(g.coupon_code) AS code, g.origin_type
     FROM public.generated_coupons g
@@ -3548,11 +3552,26 @@ BEGIN
   SELECT jsonb_build_object(
     'days', _d,
     'since', _since::date,
-    -- 1ª venda do período com etiqueta: antes dela a loja não gravava a origem (Use Chronic: 12/11/2026)
-    'first_tagged_at', (SELECT min(at) FROM ord WHERE utm IS NOT NULL),
-    'untagged_before_first', (SELECT count(*) FROM ord WHERE utm IS NULL AND at < (SELECT min(at) FROM ord WHERE utm IS NOT NULL)),
+    -- endereço da loja para o gerador de link com etiqueta da tela
+    'store_url', (
+      SELECT i.metadata->>'store_url' FROM public.integrations i
+      WHERE i.tenant_id = _tenant_id AND i.type = 'loja_integrada' AND coalesce(i.metadata->>'store_url', '') <> ''
+      ORDER BY i.created_at LIMIT 1
+    ),
+    -- 1º pedido do período (pago ou não) com etiqueta: antes dele a loja não gravava a origem (Use Chronic: 12/11/2026)
+    'first_tagged_at', (SELECT min(t.at) FROM tagged t),
+    'untagged_before_first', (SELECT count(*) FROM ord WHERE utm IS NULL AND at < (SELECT min(t.at) FROM tagged t)),
     'orders_total', (SELECT count(*) FROM cls),
     'revenue_total', (SELECT coalesce(sum(revenue), 0) FROM cls),
+    -- certa = cupom do CRM ou link marcado; provável = só mensagem nossa antes; desconhecida = cupom da loja ou nada
+    'confidence', (
+      SELECT coalesce(jsonb_object_agg(s.lvl, jsonb_build_object('orders', s.n, 'revenue', s.rev)), '{}'::jsonb)
+      FROM (
+        SELECT CASE WHEN evidence IN ('cupom', 'link') THEN 'certa' WHEN evidence = 'mensagem' THEN 'provavel' ELSE 'desconhecida' END AS lvl,
+               count(*) AS n, sum(revenue) AS rev
+        FROM cls GROUP BY 1
+      ) s
+    ),
     'channels', (
       SELECT coalesce(jsonb_agg(jsonb_build_object('channel', s.channel, 'orders', s.n, 'revenue', s.rev, 'certain', s.certain)
                                 ORDER BY s.rev DESC, s.n DESC), '[]'::jsonb)
@@ -5119,6 +5138,7 @@ CREATE FUNCTION public.refresh_abandonment_recovery() RETURNS integer
     AS $$
 DECLARE v_count integer := 0;
 BEGIN
+  -- 1) comprou DEPOIS do abandono (até 7 dias): recuperado
   WITH hit AS (
     SELECT a.id AS a_id, a.tenant_id, o.id AS order_id, o.order_number, o.created_at_remote AS ordered_at,
            lower(btrim(o.raw_json->'cliente'->>'email')) AS email,
@@ -5139,10 +5159,9 @@ BEGIN
         AND (
              (a.recipient_email IS NOT NULL AND lower(btrim(o.raw_json->'cliente'->>'email')) = lower(btrim(a.recipient_email)))
           OR (a.client_id IS NOT NULL AND o.raw_json->'cliente'->>'id' = a.client_id::text)
-          OR (a.recipient_phone IS NOT NULL
-              AND public.customer_key(NULL, a.recipient_phone) IS NOT NULL
-              AND public.customer_key(NULL, COALESCE(o.raw_json->'cliente'->>'telefone_celular', o.raw_json->'cliente'->>'telefone_principal'))
-                  = public.customer_key(NULL, a.recipient_phone))
+          OR (a.recipient_phone IS NOT NULL AND public.customer_key(NULL, a.recipient_phone) IN (
+                public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_celular'),
+                public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_principal')))
         )
       ORDER BY o.created_at_remote
       LIMIT 1
@@ -5153,7 +5172,7 @@ BEGIN
   ), upd AS (
     UPDATE public.li_abandonment_campaigns a
     SET flow_status = 'recovered', recovered_at = h.ordered_at, recovered_order_id = h.order_id, recovered_total = h.total,
-        recovered_via = CASE WHEN h.ours THEN 'ours' ELSE 'other' END
+        recovered_via = CASE WHEN h.ours THEN 'ours' ELSE 'other' END, excluded_reason = NULL
     FROM hit h WHERE a.id = h.a_id
     RETURNING a.id
   ), conv AS (
@@ -5165,6 +5184,47 @@ BEGIN
     RETURNING 1
   )
   SELECT count(*) INTO v_count FROM upd;
+
+  -- 2) JÁ TINHA comprado (N dias antes do abandono) ou comprou pelo Bling: sai do fluxo sem contar como recuperação.
+  --    Comando separado de propósito: CTEs que alteram dados no mesmo comando não enxergam as mudanças umas das outras.
+  UPDATE public.li_abandonment_campaigns a
+  SET flow_status = 'excluded', excluded_reason = 'bought'
+  FROM public.abandonment_flows f
+  WHERE f.tenant_id = a.tenant_id AND f.kind = a.kind
+    AND a.kind IN ('cart', 'browse')
+    AND a.flow_status = 'open'
+    AND f.skip_recent_buyer_days > 0
+    AND a.event_at IS NOT NULL AND a.event_at >= now() - interval '30 days'
+    AND (a.recipient_email IS NOT NULL OR a.client_id IS NOT NULL OR a.recipient_phone IS NOT NULL)
+    AND (
+      EXISTS (
+        SELECT 1 FROM public.li_orders o
+        WHERE o.tenant_id = a.tenant_id
+          AND o.created_at_remote < a.event_at
+          AND o.created_at_remote >= a.event_at - make_interval(days => f.skip_recent_buyer_days)
+          AND COALESCE(o.status_id, 0) NOT IN (7, 8, 16, 1020)
+          AND (
+               (a.recipient_email IS NOT NULL AND lower(btrim(o.raw_json->'cliente'->>'email')) = lower(btrim(a.recipient_email)))
+            OR (a.client_id IS NOT NULL AND o.raw_json->'cliente'->>'id' = a.client_id::text)
+            OR (a.recipient_phone IS NOT NULL AND public.customer_key(NULL, a.recipient_phone) IN (
+                  public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_celular'),
+                  public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_principal')))
+          )
+      )
+      OR EXISTS (
+        -- Bling guarda só a data (00:00): conta o dia do abandono e os N dias anteriores
+        SELECT 1 FROM public.bling_orders b
+        WHERE b.tenant_id = a.tenant_id
+          AND b.data_criacao > a.event_at - make_interval(days => f.skip_recent_buyer_days + 1)
+          AND public.bling_status_is_sale(b.integration_id, b.situacao_id)
+          AND NOT public.bling_order_is_li_copy(b.tenant_id, b.numero_loja)
+          AND (
+               (a.recipient_email IS NOT NULL AND lower(btrim(b.cliente_email)) = lower(btrim(a.recipient_email)))
+            OR public.br_phone_match_key(a.recipient_phone) = public.br_phone_match_key(b.cliente_telefone)
+          )
+      )
+    );
+
   RETURN v_count;
 END;
 $$;
@@ -6699,9 +6759,11 @@ CREATE TABLE public.abandonment_flows (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     enabled_at timestamp with time zone,
+    skip_recent_buyer_days integer DEFAULT 3 NOT NULL,
     CONSTRAINT abandonment_flows_cooldown_days_check CHECK (((cooldown_days >= 0) AND (cooldown_days <= 60))),
     CONSTRAINT abandonment_flows_kind_check CHECK ((kind = ANY (ARRAY['cart'::text, 'browse'::text, 'order'::text, 'welcome'::text]))),
-    CONSTRAINT abandonment_flows_max_event_age_hours_check CHECK (((max_event_age_hours >= 1) AND (max_event_age_hours <= 720)))
+    CONSTRAINT abandonment_flows_max_event_age_hours_check CHECK (((max_event_age_hours >= 1) AND (max_event_age_hours <= 720))),
+    CONSTRAINT abandonment_flows_skip_recent_buyer_days_check CHECK (((skip_recent_buyer_days >= 0) AND (skip_recent_buyer_days <= 60)))
 );
 
 
@@ -10124,6 +10186,8 @@ CREATE TABLE public.li_abandonment_campaigns (
     recovered_via text,
     native_optout_at timestamp with time zone,
     released_at timestamp with time zone,
+    excluded_reason text,
+    CONSTRAINT li_abandonment_campaigns_excluded_reason_check CHECK (((excluded_reason IS NULL) OR (excluded_reason = ANY (ARRAY['recent_contact'::text, 'bought'::text])))),
     CONSTRAINT li_abandonment_campaigns_flow_status_check CHECK ((flow_status = ANY (ARRAY['open'::text, 'recovered'::text, 'expired'::text, 'excluded'::text, 'done'::text]))),
     CONSTRAINT li_abandonment_campaigns_kind_check CHECK ((kind = ANY (ARRAY['cart'::text, 'browse'::text, 'order'::text, 'welcome'::text]))),
     CONSTRAINT li_abandonment_campaigns_recovered_via_check CHECK (((recovered_via IS NULL) OR (recovered_via = ANY (ARRAY['ours'::text, 'other'::text]))))
@@ -16230,6 +16294,13 @@ CREATE INDEX idx_li_orders_status ON public.li_orders USING btree (tenant_id, st
 --
 
 CREATE INDEX idx_li_orders_tenant ON public.li_orders USING btree (tenant_id);
+
+
+--
+-- Name: idx_li_orders_tenant_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_li_orders_tenant_created ON public.li_orders USING btree (tenant_id, created_at_remote);
 
 
 --
@@ -25525,5 +25596,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict l9sTqnAd2M6OkjCUDMdFizS5fCOWw7fcYfHOO74NDTT4hVKRc4K1rhQJcaLhYhX
+\unrestrict vaasZaJ5GqET8nGiWAFfN1z70XOWEdbjfTdQSEarLTRLl1mIWmNRUIMvKkRQKjr
 

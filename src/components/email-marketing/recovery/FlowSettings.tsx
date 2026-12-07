@@ -17,6 +17,7 @@ interface Props {
 
 const AGES = [24, 48, 72, 96, 168];
 const COOLDOWNS = [0, 1, 3, 7, 14];
+const BUYER_DAYS = [0, 1, 3, 7, 15, 30];
 
 /** Regras do fluxo: de onde sai, quando não incomodar, quem não atender e como conviver com a automação nativa. */
 export function FlowSettings({ flow, onChange, emailIntegrations, whatsapps, nativeName, nativeOn }: Props) {
@@ -75,10 +76,26 @@ export function FlowSettings({ flow, onChange, emailIntegrations, whatsapps, nat
           {tooShort && <span className="text-amber-600"> A última etapa ({delayLabel(lastDelay)}) passa do prazo de {flow.max_event_age_hours} h: aumente o prazo ou ela não sairá.</span>}
         </p>
 
-        {flow.kind !== "browse" && flow.kind !== "welcome" && (
-          <div className="space-y-1.5 max-w-[240px]">
-            <Label className="text-xs">Valor mínimo do carrinho (R$)</Label>
-            <Input type="number" min={0} placeholder="Sem mínimo" value={flow.min_value || ""} onChange={(e) => onChange({ min_value: parseFloat(e.target.value) || 0 })} />
+        {flow.kind !== "welcome" && (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {flow.kind !== "browse" && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">Valor mínimo do carrinho (R$)</Label>
+                <Input type="number" min={0} placeholder="Sem mínimo" value={flow.min_value || ""} onChange={(e) => onChange({ min_value: parseFloat(e.target.value) || 0 })} />
+              </div>
+            )}
+            {(flow.kind === "cart" || flow.kind === "browse") && (
+              <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
+                <Label className="text-xs">Não enviar para quem comprou nos últimos</Label>
+                <Select value={String(flow.skip_recent_buyer_days)} onValueChange={(v) => onChange({ skip_recent_buyer_days: Number(v) })}>
+                  <SelectTrigger className="sm:max-w-[240px]"><SelectValue /></SelectTrigger>
+                  <SelectContent>{BUYER_DAYS.map((d) => <SelectItem key={d} value={String(d)}>{d === 0 ? "Enviar mesmo assim" : `${d} dia${d > 1 ? "s" : ""}`}</SelectItem>)}</SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Conta pedidos da Loja Integrada (menos cancelados) e vendas do Bling antes do abandono. Quem compra depois do abandono sai do fluxo sempre.
+                </p>
+              </div>
+            )}
           </div>
         )}
 

@@ -37,7 +37,9 @@ Deno.serve(async (req) => {
     const supabase = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     ctx = { supabase, supabaseUrl, log, deadline: Date.now() + BUDGET_MS, sent: { email: 0, whatsapp: 0 }, campaigns: new Map(), email: new Map() };
 
-    await supabase.rpc("refresh_abandonment_recovery"); // quem comprou sai do fluxo antes de qualquer envio
+    // quem comprou sai do fluxo antes de qualquer envio: depois do abandono (recuperado) ou nos N dias antes dele
+    // (abandonment_flows.skip_recent_buyer_days; a loja grava o abandono com a hora da última atividade, que pode vir depois do pedido)
+    await supabase.rpc("refresh_abandonment_recovery");
     const { data: flows, error } = await supabase.from("abandonment_flows").select("*").eq("enabled", true);
     if (error) throw error;
 
@@ -155,7 +157,7 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
       continue;
     }
     if (rows.length === 0 && await recentlyContacted(supabase, flow, cand)) {
-      await supabase.from("li_abandonment_campaigns").update({ flow_status: "excluded" }).eq("id", cand.id);
+      await supabase.from("li_abandonment_campaigns").update({ flow_status: "excluded", excluded_reason: "recent_contact" }).eq("id", cand.id);
       stats.skipped++;
       continue;
     }

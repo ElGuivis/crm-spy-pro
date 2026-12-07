@@ -54,13 +54,15 @@ export interface RecoveryFlow {
   quiet_end: string;
   max_event_age_hours: number;
   cooldown_days: number;
+  /** carrinho/navegação: quem comprou nos N dias antes do abandono não recebe (0 = desliga) */
+  skip_recent_buyer_days: number;
   min_value: number;
   opt_out_native: boolean;
 }
 
 export const DEFAULT_FLOW: Omit<RecoveryFlow, "kind"> = {
   enabled: false, enabled_at: null, email_integration_id: null, whatsapp_integration_id: null, steps: [],
-  quiet_start: "21:00", quiet_end: "08:00", max_event_age_hours: 96, cooldown_days: 3, min_value: 0, opt_out_native: false,
+  quiet_start: "21:00", quiet_end: "08:00", max_event_age_hours: 96, cooldown_days: 3, skip_recent_buyer_days: 3, min_value: 0, opt_out_native: false,
 };
 
 export const newStepId = () => `s${Math.random().toString(36).slice(2, 8)}`;

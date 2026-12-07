@@ -89,6 +89,7 @@ export type Database = {
           opt_out_native: boolean
           quiet_end: string
           quiet_start: string
+          skip_recent_buyer_days: number
           steps: Json
           tenant_id: string
           updated_at: string
@@ -106,6 +107,7 @@ export type Database = {
           opt_out_native?: boolean
           quiet_end?: string
           quiet_start?: string
+          skip_recent_buyer_days?: number
           steps?: Json
           tenant_id: string
           updated_at?: string
@@ -123,6 +125,7 @@ export type Database = {
           opt_out_native?: boolean
           quiet_end?: string
           quiet_start?: string
+          skip_recent_buyer_days?: number
           steps?: Json
           tenant_id?: string
           updated_at?: string
@@ -9858,6 +9861,7 @@ export type Database = {
           client_id: number | null
           details_fetched_at: string | null
           event_at: string | null
+          excluded_reason: string | null
           flow_status: string
           gone_at: string | null
           id: string
@@ -9889,6 +9893,7 @@ export type Database = {
           client_id?: number | null
           details_fetched_at?: string | null
           event_at?: string | null
+          excluded_reason?: string | null
           flow_status?: string
           gone_at?: string | null
           id?: string
@@ -9920,6 +9925,7 @@ export type Database = {
           client_id?: number | null
           details_fetched_at?: string | null
           event_at?: string | null
+          excluded_reason?: string | null
           flow_status?: string
           gone_at?: string | null
           id?: string

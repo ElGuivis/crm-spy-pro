@@ -31,7 +31,8 @@ export function useRecoveryFlows() {
         flows[r.kind as RecoveryKind] = {
           kind: r.kind as RecoveryKind, enabled: r.enabled, enabled_at: r.enabled_at, email_integration_id: r.email_integration_id,
           whatsapp_integration_id: r.whatsapp_integration_id, steps: parseSteps(r.steps), quiet_start: hhmm(r.quiet_start), quiet_end: hhmm(r.quiet_end),
-          max_event_age_hours: r.max_event_age_hours, cooldown_days: r.cooldown_days, min_value: Number(r.min_value), opt_out_native: r.opt_out_native,
+          max_event_age_hours: r.max_event_age_hours, cooldown_days: r.cooldown_days, skip_recent_buyer_days: r.skip_recent_buyer_days,
+          min_value: Number(r.min_value), opt_out_native: r.opt_out_native,
         };
       }
       return flows;
@@ -43,7 +44,7 @@ export function useRecoveryFlows() {
       const { error } = await supabase.from("abandonment_flows").upsert({
         tenant_id: tenantId!, kind: flow.kind, enabled: flow.enabled, email_integration_id: flow.email_integration_id, whatsapp_integration_id: flow.whatsapp_integration_id,
         steps: flow.steps as unknown as Json, quiet_start: flow.quiet_start, quiet_end: flow.quiet_end, max_event_age_hours: flow.max_event_age_hours,
-        cooldown_days: flow.cooldown_days, min_value: flow.min_value, opt_out_native: flow.opt_out_native,
+        cooldown_days: flow.cooldown_days, skip_recent_buyer_days: flow.skip_recent_buyer_days, min_value: flow.min_value, opt_out_native: flow.opt_out_native,
       }, { onConflict: "tenant_id,kind" });
       if (error) throw error;
     },

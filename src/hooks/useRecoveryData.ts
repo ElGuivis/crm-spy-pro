@@ -28,6 +28,8 @@ export interface CapturedRow {
   id: string; kind: RecoveryKind; value: number; items: { name: string | null; quantity: number }[];
   recipient_email: string | null; recipient_name: string | null; recipient_phone: string | null;
   event_at: string | null; flow_status: string; recovered_via: string | null; recovered_total: number | null; li_status: string | null;
+  /** flow_status = excluded: recent_contact (já recebeu do fluxo há pouco) | bought (já tinha comprado) */
+  excluded_reason: string | null;
   sends: { step_id: string; channel: string; status: string; reason: string | null; sent_at: string | null }[];
   /** Por que o fluxo NÃO vai atender este abandono (mesmas regras do abandonment-processor); null = pode atender. */
   hold: string | null;
@@ -64,7 +66,7 @@ export function useCapturedAbandonments(kind: RecoveryKind | "all", limit = 100)
     refetchInterval: 30_000,
     queryFn: async () => {
       let q = supabase.from("li_abandonment_campaigns")
-        .select("id, kind, value, items, recipient_email, recipient_name, recipient_phone, event_at, gone_at, released_at, flow_status, recovered_via, recovered_total, li_status")
+        .select("id, kind, value, items, recipient_email, recipient_name, recipient_phone, event_at, gone_at, released_at, flow_status, excluded_reason, recovered_via, recovered_total, li_status")
         .eq("tenant_id", tenantId!).order("event_at", { ascending: false }).limit(limit);
       if (kind !== "all") q = q.eq("kind", kind);
       const [{ data, error }, { data: flows }] = await Promise.all([
