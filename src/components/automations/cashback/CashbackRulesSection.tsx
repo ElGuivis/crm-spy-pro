@@ -52,7 +52,7 @@ export function CashbackRulesSection({ config, setConfig }: Props) {
               onChange={(e) => set({ releaseDelayDays: Math.max(0, parseInt(e.target.value) || 0) })} />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">dias</span>
           </div>
-          <p className="text-xs text-muted-foreground">0 = na hora. Antes de liberar, o sistema confere de novo se o pedido não foi cancelado ou devolvido.</p>
+          <p className="text-xs text-muted-foreground">Contados da data da compra (pedido que chega no status gatilho depois disso libera na hora). 0 = na hora. Antes de liberar, o sistema confere de novo se o pedido não foi cancelado ou devolvido.</p>
         </div>
 
         <div className="space-y-2">

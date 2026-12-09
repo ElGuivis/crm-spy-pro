@@ -1,8 +1,8 @@
 // Cashback por pedido: no status gatilho da configuração, o pedido vira um CRÉDITO (cashback_credits) com data de liberação
-// (carência configurada na tela). O cupom só é criado na liberação (li-cashback, modo credit_id), depois de conferir
-// de novo que o pedido não foi cancelado/devolvido e que o cliente não está na lista de exclusão.
+// = data da compra + carência configurada na tela (releaseAtFor). O cupom só é criado na liberação (li-cashback, modo credit_id),
+// depois de conferir de novo que o pedido não foi cancelado/devolvido e que o cliente não está na lista de exclusão.
 import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { cashbackBase, creditFor, isReversedStatus } from "../_shared/cashback-rules.ts";
+import { cashbackBase, creditFor, isReversedStatus, releaseAtFor } from "../_shared/cashback-rules.ts";
 import { isExcluded } from "../_shared/cashback-credit.ts";
 import type { DomainEvent, LiOrderRow, Outcome } from "./consumers.ts";
 
@@ -43,12 +43,13 @@ export async function cashbackConsumer(supabase: Supabase, ev: DomainEvent, orde
   const email = String(cli.email ?? "") || null;
   const phone = String(cli.telefone_celular || cli.telefone_principal || "") || null;
   const credit = creditFor(base, cfg as unknown as Parameters<typeof creditFor>[1]);
-  const delayDays = Math.max(0, Number(cfg.release_delay_days ?? 0));
+  const now = Date.now();
+  const releaseAt = releaseAtFor(order.created_at_remote, Number(cfg.release_delay_days ?? 0), now);
   const row = {
     tenant_id: order.tenant_id, config_id: cfg.id as string, integration_id: order.integration_id, order_number: orderNumber,
     order_ref: String(order.raw_json?.id ?? order.id), li_customer_id: cli.id != null ? String(cli.id) : null,
     customer_name: (cli.nome as string) || "Cliente", customer_email: email, customer_phone: phone, customer_cpf: (cli.cpf as string) || null,
-    base_amount: base, credit_amount: credit, release_at: new Date(Date.now() + delayDays * 86_400_000).toISOString(),
+    base_amount: base, credit_amount: credit, release_at: new Date(releaseAt).toISOString(),
   };
 
   let skipReason: string | null = null;
@@ -61,9 +62,9 @@ export async function cashbackConsumer(supabase: Supabase, ev: DomainEvent, orde
     throw new Error(`cashback_credits: ${error.message}`);
   }
   if (skipReason) return { status: "skipped", detail: skipReason };
-  if (delayDays > 0) return { status: "done", detail: `credito pendente ate ${row.release_at}` };
+  if (releaseAt > now) return { status: "done", detail: `credito pendente ate ${row.release_at}` };
 
-  // sem carência: libera agora (o cron de 15 min é a rede de segurança se esta chamada falhar)
+  // carência zerada ou já vencida desde a compra: libera agora (o cron de 15 min é a rede de segurança se esta chamada falhar)
   const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/li-cashback`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` },

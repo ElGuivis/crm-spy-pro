@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildCashbackSpec, cashbackBase, creditFor, extraTemplateVars, isReversedStatus, minOrderFor } from "../_shared/cashback-rules.ts";
+import { buildCashbackSpec, cashbackBase, creditFor, extraTemplateVars, isReversedStatus, minOrderFor, releaseAtFor } from "../_shared/cashback-rules.ts";
 import { buildLiCouponPayload } from "../_shared/li-coupons.ts";
 
 const cfg = { discount_percentage: 10, max_cart_percent: 30, min_order_mode: "multiple", min_order_value: 10, personal_coupon: true, cumulative: true };
@@ -37,4 +37,17 @@ Deno.test("textos e status revertidos", () => {
   assertEquals(extraTemplateVars(cfg, 89.9), { percentual_max: "30%", pedido_minimo: "R$ 899,00" });
   for (const s of ["Pedido Cancelado", "Pagamento devolvido", "Pagamento em chargeback", "Pagamento devolvido - sem retorno de item"]) assertEquals(isReversedStatus(s), true);
   for (const s of ["Pedido Pago", "Pedido Enviado", "Pedido Entregue", null]) assertEquals(isReversedStatus(s), false);
+});
+Deno.test("liberação: carência conta da data da compra, nunca antes de agora", () => {
+  const day = 86_400_000;
+  const now = Date.parse("2026-12-09T15:00:00Z");
+  // comprou há 2 dias, carência 7 -> libera 5 dias à frente (não 7 a partir do status de hoje)
+  assertEquals(releaseAtFor("2026-12-07T15:00:00Z", 7, now), now + 5 * day);
+  // comprou há 29 dias (ficou parado em "Enviado"), carência 7 -> libera agora
+  assertEquals(releaseAtFor("2026-11-10T15:00:00Z", 7, now), now);
+  // carência 0 -> agora; sem data da compra -> conta de agora; carência negativa vira 0
+  assertEquals(releaseAtFor("2026-12-09T10:00:00Z", 0, now), now);
+  assertEquals(releaseAtFor(null, 7, now), now + 7 * day);
+  assertEquals(releaseAtFor("data ruim", 7, now), now + 7 * day);
+  assertEquals(releaseAtFor("2026-12-07T15:00:00Z", -3, now), now);
 });

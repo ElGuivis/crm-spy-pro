@@ -73,6 +73,16 @@ export function extraTemplateVars(cfg: CashbackRuleConfig, credit: number): { pe
   return { percentual_max: pct > 0 ? `${pct}%` : "100%", pedido_minimo: minimo ? brl(minimo) : "sem mínimo" };
 }
 
+/**
+ * Quando o crédito libera: carência contada da DATA DA COMPRA (como a tela promete), não do dia em que o pedido chegou no
+ * status gatilho. Nunca antes de agora: pedido que chega no gatilho com a carência já vencida libera na hora.
+ */
+export function releaseAtFor(purchasedAt: string | null | undefined, delayDays: number, now: number = Date.now()): number {
+  const bought = purchasedAt ? new Date(purchasedAt).getTime() : NaN;
+  const start = Number.isFinite(bought) ? bought : now;
+  return Math.max(now, start + Math.max(0, delayDays) * 86_400_000);
+}
+
 /** Pedido cancelado, devolvido ou em chargeback: não gera nem mantém cashback. */
 export function isReversedStatus(statusName: string | null | undefined): boolean {
   return /cancel|devolvid|chargeback|estorn|reembols/i.test(statusName ?? "");
