@@ -132,7 +132,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    log.info('Active cashback config:', config);
+    log.info('Active cashback config:', { id: config.id, pct: config.discount_percentage, delay: config.release_delay_days, wa: config.send_via_whatsapp }); // nunca o objeto inteiro: traz a chave da Evolution
 
     // Check minimum purchase value
     if (!claimed && config.min_purchase_value && payload.order_total < config.min_purchase_value) {
