@@ -293,7 +293,7 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
       </div>
 
       {/* Input area */}
-      <div className="flex gap-2 items-end px-3 pt-1" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+      <div className="composer-safe-bottom flex gap-2 items-end px-3 pt-1">
         <Textarea
           ref={textareaRef}
           value={text}

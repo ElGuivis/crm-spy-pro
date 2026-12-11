@@ -171,7 +171,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         {/* Drawer */}
         <aside
           className={cn(
-            "fixed left-0 top-0 z-50 h-screen w-72 bg-sidebar border-r border-sidebar-border flex flex-col",
+            "fixed left-0 top-0 z-50 h-dvh w-72 bg-sidebar border-r border-sidebar-border flex flex-col safe-area-top safe-area-bottom",
             "transition-transform duration-300 ease-in-out",
             mobileOpen ? "translate-x-0" : "-translate-x-full"
           )}

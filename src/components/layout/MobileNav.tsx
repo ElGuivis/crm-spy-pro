@@ -9,7 +9,7 @@ interface MobileNavProps {
 
 export function MobileNav({ onMenuToggle }: MobileNavProps) {
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 flex h-14 items-center justify-between border-b border-sidebar-border bg-sidebar text-sidebar-foreground px-4 safe-area-top md:hidden">
+    <header className="fixed top-0 left-0 right-0 z-40 flex h-mobile-nav items-center justify-between border-b border-sidebar-border bg-sidebar text-sidebar-foreground px-4 safe-area-top md:hidden">
       <Button
         variant="ghost"
         size="icon"

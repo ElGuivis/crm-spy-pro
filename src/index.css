@@ -350,3 +350,41 @@
 @keyframes shimmer {
   100% { transform: translateX(100%); }
 }
+
+/* Cabeçalho do celular: 3.5rem + o recuo do topo do iPhone (0 com a barra de status opaca do app instalado) */
+.h-mobile-nav {
+  height: calc(3.5rem + env(safe-area-inset-top, 0px));
+}
+.pt-mobile-nav {
+  padding-top: calc(3.5rem + env(safe-area-inset-top, 0px));
+}
+
+/* Tela cheia no celular (Atendimentos): ocupa só a área visível, acima do teclado (useVisualViewport).
+   Sem o hook (navegador sem visualViewport) vale o 100dvh. */
+.app-viewport-shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-height, 100dvh);
+  overflow: hidden;
+}
+
+/* Barra de digitação: espaço da barra de gestos do iPhone (precisa de viewport-fit=cover no index.html);
+   com o teclado aberto esse espaço sobra e fica só o respiro. */
+.composer-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+html[data-keyboard="open"] .composer-safe-bottom {
+  padding-bottom: 0.5rem;
+}
+
+/* iPhone/iPad: campo com letra menor que 16px faz o Safari dar zoom ao tocar e a tela fica maior que o
+   celular (botões, como o de enviar, saem pela direita). !important porque text-xs/text-sm são utilitários. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

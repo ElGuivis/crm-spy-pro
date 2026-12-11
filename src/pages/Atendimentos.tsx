@@ -86,7 +86,7 @@ export default function Atendimentos() {
   };
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="flex-1 min-h-0 flex flex-col">
       {/* Celular: cabeçalho próprio (menu, seção, inbox); some com a conversa aberta, que tem o seu */}
       {isMobile && !(activeTab === "conversas" && mobileView === "chat") && (
         <AtendimentosMobileHeader

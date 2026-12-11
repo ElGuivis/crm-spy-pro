@@ -13,6 +13,7 @@ import { MobileMenuProvider } from "@/contexts/MobileMenuContext";
 import { useHandoffAlert } from "@/hooks/useHandoffAlert";
 import { usePushKeepAlive } from "@/hooks/usePushKeepAlive";
 import { WhatsAppHealthBanner } from "@/components/layout/WhatsAppHealthBanner";
+import { useVisualViewport } from "@/hooks/useVisualViewport";
 
 interface MainLayoutProps {
   children: ReactNode;
@@ -27,6 +28,8 @@ export function MainLayout({ children }: MainLayoutProps) {
   const isFullscreen = FULLSCREEN_ROUTES.includes(location.pathname);
   const isMobile = useIsMobile();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // celular: a tela cheia acompanha a área visível (teclado do iPhone, app instalado)
+  useVisualViewport(isFullscreen && isMobile);
 
   return (
     <MobileMenuProvider value={() => setMobileMenuOpen(true)}>
@@ -45,7 +48,7 @@ export function MainLayout({ children }: MainLayoutProps) {
       {/* Main Content */}
       <main className={cn(
         "transition-all duration-300",
-        isMobile ? (isFullscreen ? "" : "pt-14") : "pl-64"
+        isMobile ? (isFullscreen ? "" : "pt-mobile-nav") : "pl-64"
       )}>
         {/* Desktop Header - hidden on mobile and fullscreen routes */}
         {!isFullscreen && !isMobile && (
@@ -60,19 +63,21 @@ export function MainLayout({ children }: MainLayoutProps) {
         )}
 
         {/* Número de WhatsApp com problema (alarme da VPS) */}
-        <WhatsAppHealthBanner floating={isFullscreen} />
+        {!isFullscreen && <WhatsAppHealthBanner />}
 
-        {/* Page Content with transition */}
-        <div className={isFullscreen 
-          ? (isMobile ? "h-dvh" : "h-screen") 
-          : "p-4 md:p-6"
-        }>
-          {isFullscreen ? children : (
+        {/* Tela cheia: coluna com o aviso em cima e a página embaixo (o aviso flutuante cobria o botão de enviar) */}
+        {isFullscreen ? (
+          <div className={cn("flex flex-col", isMobile ? "app-viewport-shell" : "h-screen")}>
+            <WhatsAppHealthBanner />
+            {children}
+          </div>
+        ) : (
+          <div className="p-4 md:p-6">
             <PageTransition>
               {children}
             </PageTransition>
-          )}
-        </div>
+          </div>
+        )}
       </main>
       <OnboardingTour />
     </div>
