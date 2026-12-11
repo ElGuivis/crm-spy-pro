@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { Message } from "@/hooks/useAtendimentos";
 import { format } from "date-fns";
 import { MessageMedia } from "./MessageMedia";
-import { Check, CheckCheck, Clock, AlertCircle, StickyNote } from "lucide-react";
+import { Check, CheckCheck, Clock, AlertCircle, StickyNote, Bot } from "lucide-react";
 
 interface MessageBubbleProps {
   message: Message;
@@ -24,13 +24,16 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   const isOutbound = message.direction === 'outbound' || 
     (message.direction === 'inbound' && (message.sender_type === 'agent' || message.sender_type === 'bot'));
   const isNote = message.direction === 'internal_note';
-  const isSystem = message.direction === 'system' || message.sender_type === 'system';
+  // Automação (carrinho, notificação de pedido, cashback...) grava enviada com remetente "system": é mensagem que o
+  // cliente recebeu, então vai em balão (antes virava a pílula de aviso, que cortava o texto no celular)
+  const isAutomation = message.direction === 'outbound' && message.sender_type === 'system';
+  const isSystem = !isAutomation && (message.direction === 'system' || message.sender_type === 'system');
   const time = format(new Date(message.created_at), 'HH:mm');
 
   if (isSystem) {
     return (
       <div className="flex justify-center my-2">
-        <span className="text-xs text-muted-foreground bg-muted px-3 py-1 rounded-full">
+        <span className="max-w-[90%] text-center text-xs text-muted-foreground bg-muted px-3 py-1 rounded-2xl whitespace-pre-wrap [overflow-wrap:anywhere]">
           {message.content}
         </span>
       </div>
@@ -62,6 +65,11 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             : "bg-muted text-foreground rounded-bl-sm"
         )}
       >
+        {isAutomation && (
+          <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-primary-foreground/70">
+            <Bot className="h-3 w-3" aria-hidden="true" /> Automação
+          </span>
+        )}
         {message.media_url && <MessageMedia path={message.media_url} contentType={message.content_type} />}
         <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>
         {message.status === "failed" && <p className="text-xs mt-1 text-destructive-foreground/90 bg-destructive/80 rounded px-1.5 py-0.5 inline-block">Não entregue{message.error_json && typeof (message.error_json as { code?: string }).code === "string" && (message.error_json as { code?: string }).code === "recipient_unreachable" ? " (número sem WhatsApp)" : ""}</p>}
