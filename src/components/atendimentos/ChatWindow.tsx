@@ -128,7 +128,7 @@ export const ChatWindow = forwardRef<HTMLDivElement, ChatWindowProps>(function C
   const currentMatchId = searchMatches[searchMatchIndex]?.id;
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-w-0">
       {/* Chat header */}
       {conversation && (
         <div className="border-b px-3 md:px-4 py-2 flex items-center max-md:flex-wrap gap-2 md:gap-3 bg-card shrink-0">
@@ -275,8 +275,8 @@ export const ChatWindow = forwardRef<HTMLDivElement, ChatWindowProps>(function C
         </div>
       )}
 
-      {/* Messages area */}
-      <ScrollArea className="flex-1 px-4 py-2">
+      {/* Messages area (o !block impede a tabela interna do Radix de crescer na largura do maior texto) */}
+      <ScrollArea className="flex-1 px-4 py-2 [&>[data-radix-scroll-area-viewport]>div]:!block">
         {isLoading ? (
           <div className="space-y-3 py-4">
             {Array.from({ length: 4 }).map((_, i) => (

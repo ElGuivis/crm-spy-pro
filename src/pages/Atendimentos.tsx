@@ -171,7 +171,7 @@ export default function Atendimentos() {
 
           {/* Chat Window */}
           {(!isMobile || mobileView === 'chat') && (
-            <div className="flex-1 flex flex-col min-h-0 bg-background">
+            <div className="flex-1 flex flex-col min-h-0 min-w-0 bg-background">
               <ChatWindow
                 conversationId={activeConversationId}
                 conversation={selectedConversation}

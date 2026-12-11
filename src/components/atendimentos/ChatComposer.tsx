@@ -302,7 +302,7 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
           placeholder={isNote ? (isMobile ? "Nota interna..." : "Escreva uma nota interna... (Esc para cancelar)") : (isMobile ? "Mensagem" : "Digite uma mensagem... (/ para focar)")}
           disabled={disabled}
           className={cn(
-            "min-h-[40px] max-h-[120px] resize-none text-base md:text-sm transition-colors",
+            "min-h-[40px] max-h-[120px] min-w-0 resize-none text-base md:text-sm transition-colors",
             isNote && "border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-900/10"
           )}
           rows={1}
