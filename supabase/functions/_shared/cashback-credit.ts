@@ -1,11 +1,13 @@
 // Ciclo de vida do crédito de cashback (tabela cashback_credits): pendente -> liberando -> liberado | cancelado | ignorado | falhou.
 // A reivindicação é atômica (UPDATE condicionado ao status): o consumidor do pedido e o cron podem tentar o mesmo crédito sem enviar duas vezes.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { isDeliveredStatus } from "./cashback-rules.ts";
 
 type Supabase = ReturnType<typeof createClient>;
 
 export const MAX_RELEASE_ATTEMPTS = 5;
 const RETRY_MINUTES = 30;
+const DELIVERY_RECHECK_HOURS = 3;
 
 export interface CashbackCredit {
   id: string; tenant_id: string; config_id: string | null; integration_id: string | null;
@@ -23,7 +25,24 @@ export async function claimCredit(supabase: Supabase, id: string): Promise<Cashb
 }
 
 export async function markReleased(supabase: Supabase, id: string, couponLedgerId: string): Promise<void> {
-  await supabase.from("cashback_credits").update({ status: "released", released_at: new Date().toISOString(), coupon_id: couponLedgerId, last_error: null }).eq("id", id);
+  await supabase.from("cashback_credits").update({ status: "released", released_at: new Date().toISOString(), coupon_id: couponLedgerId, last_error: null, skip_reason: null }).eq("id", id);
+}
+
+/** O pedido já chegou ao cliente? Status da loja de entrega ou etiqueta do Melhor Envio entregue (a loja às vezes demora a mudar o status). */
+export async function orderDelivered(supabase: Supabase, liOrderId: string | null, statusName: string | null): Promise<boolean> {
+  if (isDeliveredStatus(statusName)) return true;
+  if (!liOrderId) return false;
+  const { data } = await supabase.from("me_shipments").select("id").eq("li_order_id", liOrderId).eq("status", "delivered").limit(1).maybeSingle();
+  return !!data;
+}
+
+/** Carência vencida mas o pedido ainda não foi entregue: o crédito volta a esperar e é conferido de novo em algumas horas (não conta como tentativa). */
+export async function waitForDelivery(supabase: Supabase, id: string, statusName: string | null): Promise<void> {
+  await supabase.from("cashback_credits").update({
+    status: "pending",
+    release_at: new Date(Date.now() + DELIVERY_RECHECK_HOURS * 3_600_000).toISOString(),
+    skip_reason: `Aguardando a entrega do pedido (status na loja: ${statusName ?? "desconhecido"})`,
+  }).eq("id", id);
 }
 
 /** Fora da janela de envio: devolve o crédito à fila para abrir de novo na hora indicada (não conta como tentativa). */

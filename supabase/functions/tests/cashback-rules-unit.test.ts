@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildCashbackSpec, cashbackBase, creditFor, extraTemplateVars, isReversedStatus, minOrderFor, releaseAtFor } from "../_shared/cashback-rules.ts";
+import { buildCashbackSpec, cashbackBase, creditFor, extraTemplateVars, isDeliveredStatus, isReversedStatus, minOrderFor, releaseAtFor } from "../_shared/cashback-rules.ts";
 import { buildLiCouponPayload } from "../_shared/li-coupons.ts";
 
 const cfg = { discount_percentage: 10, max_cart_percent: 30, min_order_mode: "multiple", min_order_value: 10, personal_coupon: true, cumulative: true };
@@ -50,4 +50,8 @@ Deno.test("liberação: carência conta da data da compra, nunca antes de agora"
   assertEquals(releaseAtFor(null, 7, now), now + 7 * day);
   assertEquals(releaseAtFor("data ruim", 7, now), now + 7 * day);
   assertEquals(releaseAtFor("2026-12-07T15:00:00Z", -3, now), now);
+});
+Deno.test("entrega: cupom só depois de o pedido chegar ao cliente", () => {
+  for (const s of ["Pedido Entregue", "pedido entregue", "Pedido Retirado"]) assertEquals(isDeliveredStatus(s), true);
+  for (const s of ["Pedido Pago", "Pedido Enviado", "Pronto para retirada", "Pedido não entregue", "Não foi entregue", "Pedido Cancelado", "Entregue - devolvido", null, undefined, ""]) assertEquals(isDeliveredStatus(s), false);
 });

@@ -87,3 +87,9 @@ export function releaseAtFor(purchasedAt: string | null | undefined, delayDays: 
 export function isReversedStatus(statusName: string | null | undefined): boolean {
   return /cancel|devolvid|chargeback|estorn|reembols/i.test(statusName ?? "");
 }
+
+/** Pedido que já chegou ao cliente ("Pedido Entregue", "Retirado"): o cupom de cashback só sai depois disso. */
+export function isDeliveredStatus(statusName: string | null | undefined): boolean {
+  const s = statusName ?? "";
+  return /entregue|retirado/i.test(s) && !/n[aã]o\s+(foi\s+)?(entregue|retirado)/i.test(s) && !isReversedStatus(s);
+}

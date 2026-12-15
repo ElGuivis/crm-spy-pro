@@ -15,7 +15,7 @@ import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import type { CashbackPayload } from "./types.ts";
 import { BRT_TZ, brtDate, brtDateAfter, inSendWindow, nextSendWindowStart } from "../_shared/brt.ts";
 import { buildCashbackSpec, creditFor, extraTemplateVars, isReversedStatus } from "../_shared/cashback-rules.ts";
-import { claimCredit, deferCredit, isExcluded, markFinal, markReleased, markRetry, type CashbackCredit } from "../_shared/cashback-credit.ts";
+import { claimCredit, deferCredit, isExcluded, markFinal, markReleased, markRetry, orderDelivered, waitForDelivery, type CashbackCredit } from "../_shared/cashback-credit.ts";
 
 let log: Logger = createLogger("li-cashback", "init");
 
@@ -147,12 +147,18 @@ Deno.serve(async (req) => {
 
     // Na liberação o pedido pode ter mudado desde a compra: cancelado/devolvido e cliente excluído não ganham.
     if (claimed) {
-      const { data: ord } = await supabase.from('li_orders').select('status_name').eq('tenant_id', claimed.tenant_id).eq('order_number', claimed.order_number).maybeSingle();
+      const { data: ord } = await supabase.from('li_orders').select('id, status_name').eq('tenant_id', claimed.tenant_id).eq('order_number', claimed.order_number).maybeSingle();
       if (!ord || isReversedStatus(ord.status_name)) {
         const why = `Pedido com status "${ord?.status_name ?? 'não encontrado'}" na liberação`;
         await markFinal(supabase, claimed.id, 'cancelled', why);
         released = true;
         return reply({ success: false, skipped: true, error: why });
+      }
+      // Cupom só depois que o pedido chegou ao cliente (15/12/2026: com gatilho em "Pago"/"Enviado" saía antes da entrega).
+      if (!(await orderDelivered(supabase, ord.id as string, ord.status_name as string | null))) {
+        await waitForDelivery(supabase, claimed.id, ord.status_name as string | null);
+        released = true;
+        return reply({ success: false, skipped: true, deferred: true, error: `Aguardando entrega (status "${ord.status_name}")` });
       }
       if (await isExcluded(supabase, claimed.tenant_id, claimed.customer_email, claimed.customer_phone)) {
         await markFinal(supabase, claimed.id, 'skipped', 'Cliente na lista de exclusão');
