@@ -7,6 +7,7 @@ import { unsubscribeFor, withHtmlFooter, type SystemEmailKind } from "../_shared
 import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { applyTracking, lookupTracking, normStatus } from "../_shared/order-notification-render.ts";
 import { nextWindowOpen } from "../_shared/send-window.ts";
+import { customerRepliedSince, isNotConcludedStatus, NOT_CONCLUDED_GRACE_MIN, notConcludedVerdict } from "./superseded.ts";
 import { normPhone, recordTouches } from "../_shared/contact-policy.ts";
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { sendWhatsAppMessage as sharedSendWhatsApp, type WhatsAppConfig } from "../_shared/whatsapp-sender.ts";
@@ -72,7 +73,7 @@ Deno.serve(async (req) => {
       ? { data: [], error: claimError }
       : await supabase
         .from('message_queue')
-        .select('id, tenant_id, channel, recipient, message_content, subject, html_content, whatsapp_integration_id, email_integration_id, status, retry_count, max_retries, next_retry_at, last_error, reference_type, reference_id, metadata')
+        .select('id, tenant_id, channel, recipient, message_content, subject, html_content, whatsapp_integration_id, email_integration_id, status, retry_count, max_retries, next_retry_at, last_error, reference_type, reference_id, metadata, created_at')
         .in('id', claimedIds)
         .order('next_retry_at', { ascending: true });
 
@@ -143,9 +144,31 @@ Deno.serve(async (req) => {
         }
       }
 
+      // Aviso de pedido NÃO concluído (cancelado/aguardando/recusado) e o lembrete dele: espera 15 min do pedido, vale só a última
+      // tentativa da pessoa e nunca sai para quem já pagou outro pedido; o lembrete não sai se o cliente já respondeu (superseded.ts).
+      const notConcluded = msg.reference_type === 'order_notification' && !!msg.reference_id && isNotConcludedStatus(msg.metadata?.expected_status as string | undefined);
+      if (notConcluded) {
+        const verdict = await notConcludedVerdict(sb as never, msg.reference_id as string);
+        if (verdict && 'deferUntil' in verdict) {
+          await supabase.from('message_queue').update({ status: 'pending', next_retry_at: new Date(verdict.deferUntil).toISOString(), last_error: `Aguardando ${NOT_CONCLUDED_GRACE_MIN} min do pedido: o cliente pode tentar de novo ou pagar` }).eq('id', msg.id);
+          continue;
+        }
+        let why = verdict && 'cancel' in verdict ? verdict.cancel : null;
+        if (!why && msg.metadata?.kind === 'followup' && msg.channel === 'whatsapp' && msg.recipient && msg.created_at
+          && await customerRepliedSince(sb as never, msg.tenant_id, msg.recipient, msg.created_at)) why = 'Cliente respondeu depois do primeiro aviso';
+        if (why) {
+          log.info(`[MESSAGE-QUEUE-PROCESSOR] ⏭️ Message ${msg.id} CANCELLED - ${why}`);
+          await supabase.from('message_queue').update({ status: 'cancelled', last_error: why }).eq('id', msg.id);
+          await setExecution(sb, msg.metadata, msg.channel, { status: 'cancelled', error_message: why });
+          failed++;
+          continue;
+        }
+      }
+
       // PRE-SEND VALIDATION: Check if order status has changed (for order_notification messages)
-      // So vale quando a regra tem espera (ex.: 'Aguardando pagamento' em 10 min nao sai se o cliente ja pagou). Sem espera, o aviso do status em que o pedido entrou sempre sai.
-      if (msg.reference_type === 'order_notification' && msg.metadata?.expected_status && Number(msg.metadata?.delay_minutes ?? 0) > 0 && msg.reference_id) {
+      // Vale quando a regra tem espera (ex.: 'Aguardando pagamento' em 10 min nao sai se o cliente ja pagou) e sempre para aviso de
+      // pedido nao concluido (espera de 15 min acima). Sem espera, o aviso do status em que o pedido entrou sempre sai.
+      if (msg.reference_type === 'order_notification' && msg.metadata?.expected_status && (Number(msg.metadata?.delay_minutes ?? 0) > 0 || notConcluded) && msg.reference_id) {
         const expectedStatus = msg.metadata.expected_status as string;
         const orderNumber = msg.metadata.order_number as string || '';
         

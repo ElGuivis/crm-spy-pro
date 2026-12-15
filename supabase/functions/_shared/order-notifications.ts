@@ -3,6 +3,7 @@
 // ao mesmo tempo nunca mandam duas vezes; destinatário bloqueado/suprimido não recebe; rastreio ausente espera em vez de sair "N/A".
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
+import { isNotConcludedStatus } from "./order-status.ts";
 import { canContact, normEmail, normPhone } from "./contact-policy.ts";
 import { lookupTracking, normStatus, renderTemplate, shippingAndPayment, trackingFromOrder, usesTracking, type RenderVars } from "./order-notification-render.ts";
 
@@ -91,7 +92,12 @@ async function queueChannel(supabase: Supabase, ctx: Ctx, config: Config, rule: 
   // O lembrete conta a partir do aviso principal e só sai se o pedido continuar no mesmo status (o processador confere antes de enviar).
   const delay = Math.max(0, Number(rule.delay_minutes ?? 0)) + (followup ? Math.max(0, Number(rule.followup_delay_minutes ?? 0)) : 0);
   const waitMin = waitsForTracking ? Math.max(delay, TRACKING_FIRST_WAIT_MIN) : delay;
-  const window = config.send_window_enabled === false ? null : { start: config.send_window_start ?? 8, end: config.send_window_end ?? 21 };
+  // Janela desligada na config: o aviso do status sai a qualquer hora, mas lembrete e aviso de pedido não concluído
+  // (convite para tentar de novo, cara de marketing) ficam sempre entre 8h e 21h (auditoria 15/12: saíam às 2h/5h).
+  const forceWindow = followup || isNotConcludedStatus(ctx.vars.status);
+  const window = config.send_window_enabled === false
+    ? (forceWindow ? { start: 8, end: 21 } : null)
+    : { start: config.send_window_start ?? 8, end: config.send_window_end ?? 21 };
   const { error } = await supabase.from("message_queue").insert({
     tenant_id: ctx.tenantId, channel, recipient,
     message_content: text, subject: isWa ? null : subject, html_content: isWa ? null : htmlBody,
