@@ -51,7 +51,7 @@ export function useOrderNotificationConfig({ open, onOpenChange, editingId, onSa
     try {
       const { data: configData, error: configError } = await supabase
         .from("order_notification_configs")
-        .select("id, name, integration_id, whatsapp_integration_id, email_integration_id, send_via_whatsapp, send_via_email, is_active, send_window_enabled, send_window_start, send_window_end")
+        .select("id, name, integration_id, whatsapp_integration_id, email_integration_id, send_via_whatsapp, send_via_email, is_active, send_window_enabled, send_window_start, send_window_end, payment_codes")
         .eq("id", id).single();
       if (configError) throw configError;
 
@@ -71,6 +71,7 @@ export function useOrderNotificationConfig({ open, onOpenChange, editingId, onSa
         send_window_enabled: configData.send_window_enabled ?? true,
         send_window_start: configData.send_window_start ?? 8,
         send_window_end: configData.send_window_end ?? 21,
+        payment_codes: configData.payment_codes ?? [],
         status_rules: (rulesData || []).map((r) => {
           const p = minutesToDelayConfig(r.delay_minutes || 0);
           const f = minutesToDelayConfig(r.followup_delay_minutes || 0);
@@ -174,6 +175,7 @@ export function useOrderNotificationConfig({ open, onOpenChange, editingId, onSa
         email_integration_id: config.email_integration_id, send_via_whatsapp: config.send_via_whatsapp,
         send_via_email: config.send_via_email, is_active: config.is_active, updated_at: new Date().toISOString(),
         send_window_enabled: config.send_window_enabled, send_window_start: config.send_window_start, send_window_end: config.send_window_end,
+        payment_codes: config.payment_codes.length ? config.payment_codes : null,
       };
       let configId = editingId;
       if (editingId) {

@@ -37,6 +37,8 @@ export interface OrderNotificationConfig {
   send_window_enabled: boolean;
   send_window_start: number;
   send_window_end: number;
+  /** Só pedidos com estas formas de pagamento (código da loja); vazio = todas. */
+  payment_codes: string[];
   status_rules: StatusRule[];
 }
 
@@ -96,7 +98,7 @@ export function delayConfigToMinutes(value: number, unit: DelayUnit): number {
 export const defaultConfig: OrderNotificationConfig = {
   name: "", integration_id: null, whatsapp_integration_id: null, email_integration_id: null,
   send_via_whatsapp: true, send_via_email: false, is_active: true,
-  send_window_enabled: true, send_window_start: 8, send_window_end: 21, status_rules: [],
+  send_window_enabled: true, send_window_start: 8, send_window_end: 21, payment_codes: [], status_rules: [],
 };
 
 

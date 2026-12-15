@@ -82,6 +82,20 @@ export function shippingAndPayment(...sources: Array<Record<string, unknown> | n
   return { shipping, payment };
 }
 
+/** Código da forma de pagamento do pedido (ex.: "proxy-entrega-v1-entrega", "proxy-pagali-v2-cartao"); "" se não houver. */
+export function paymentCode(...sources: Array<Record<string, unknown> | null | undefined>): string {
+  for (const s of sources) {
+    if (!s) continue;
+    const raw = typeof s.raw_json === "string" ? safeJson(s.raw_json) : (s.raw_json as Record<string, unknown> | null);
+    for (const o of [s, raw]) {
+      const pag = o && Array.isArray(o.pagamentos) ? (o.pagamentos[0] as Record<string, unknown> | undefined) : undefined;
+      const code = pick((pag?.forma_pagamento as Record<string, unknown> | undefined)?.codigo);
+      if (code) return code;
+    }
+  }
+  return "";
+}
+
 function safeJson(text: string): Record<string, unknown> | null {
   try { return JSON.parse(text) as Record<string, unknown>; } catch { return null; }
 }

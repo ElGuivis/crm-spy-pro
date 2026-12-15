@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { useOrderNotificationConfig, getStoreIntegrationIcon, getWhatsAppIntegrationIcon } from "@/hooks/useOrderNotificationConfig";
 import { OrderNotificationStatusRules } from "./OrderNotificationStatusRules";
 import { OrderNotificationWindow } from "./OrderNotificationWindow";
+import { OrderNotificationPaymentFilter } from "./OrderNotificationPaymentFilter";
 
 interface OrderNotificationConfigDialogProps {
   open: boolean;
@@ -79,6 +80,9 @@ export function OrderNotificationConfigDialog({ open, onOpenChange, editingId, o
             )}
 
             <OrderNotificationWindow config={config} setConfig={setConfig} />
+
+            <OrderNotificationPaymentFilter integrationId={config.integration_id} value={config.payment_codes}
+              onChange={(payment_codes) => setConfig({ ...config, payment_codes })} />
 
             <div className="space-y-4">
               <Label>Canais de Envio</Label>

@@ -5,7 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 import { isNotConcludedStatus } from "./order-status.ts";
 import { canContact, normEmail, normPhone } from "./contact-policy.ts";
-import { lookupTracking, normStatus, renderTemplate, shippingAndPayment, trackingFromOrder, usesTracking, type RenderVars } from "./order-notification-render.ts";
+import { lookupTracking, normStatus, paymentCode, renderTemplate, shippingAndPayment, trackingFromOrder, usesTracking, type RenderVars } from "./order-notification-render.ts";
 
 const log = createLogger("order-notifications", "shared");
 type Supabase = ReturnType<typeof createClient>;
@@ -19,7 +19,7 @@ const MAX_STATUS_CHANGE_AGE_DAYS = 60;
 /** Quando o texto usa o rastreio e ele ainda não existe, a 1ª tentativa de envio espera isto (min). */
 const TRACKING_FIRST_WAIT_MIN = 10;
 
-interface Config { id: string; whatsapp_integration_id: string | null; email_integration_id: string | null; send_via_whatsapp: boolean | null; send_via_email: boolean | null; send_window_enabled: boolean | null; send_window_start: number | null; send_window_end: number | null }
+interface Config { id: string; whatsapp_integration_id: string | null; email_integration_id: string | null; send_via_whatsapp: boolean | null; send_via_email: boolean | null; send_window_enabled: boolean | null; send_window_start: number | null; send_window_end: number | null; payment_codes?: string[] | null }
 interface Rule { id: string; status_name: string; message_template: string; delay_minutes: number | null; email_subject: string | null; email_body: string | null; followup_enabled: boolean | null; followup_delay_minutes: number | null; followup_template: string | null }
 type Kind = "primary" | "followup";
 interface Ctx { vars: RenderVars; phone: string | null; email: string | null; orderRowId: string; orderNumber: string; liId: string; tenantId: string }
@@ -145,13 +145,20 @@ export async function processOrderNotificationsInJob(
     }
 
     const { data: configs } = await supabase.from("order_notification_configs")
-      .select("id, whatsapp_integration_id, email_integration_id, send_via_whatsapp, send_via_email, send_window_enabled, send_window_start, send_window_end")
+      .select("id, whatsapp_integration_id, email_integration_id, send_via_whatsapp, send_via_email, send_window_enabled, send_window_start, send_window_end, payment_codes")
       .eq("tenant_id", tenantId).eq("is_active", true).eq("integration_id", integrationId);
     if (!configs?.length) return;
 
     const wanted = normStatus(statusName);
     let ctx: Ctx | null = null;
+    let payCode: string | null = null;
     for (const config of configs as Config[]) {
+      // Configuração só para algumas formas de pagamento (ex.: "Pagamento na entrega" da Outback): "Pagamento em análise" também é
+      // o status do cartão na análise antifraude. Sem código conhecido no pedido, a configuração filtrada não vale.
+      if (config.payment_codes?.length) {
+        payCode ??= paymentCode(apiOrder, dbOrder);
+        if (!config.payment_codes.includes(payCode)) continue;
+      }
       const { data: all } = await supabase.from("order_notification_status_rules")
         .select("id, status_name, message_template, delay_minutes, email_subject, email_body, followup_enabled, followup_delay_minutes, followup_template").eq("config_id", config.id).eq("is_enabled", true);
       const rules = ((all ?? []) as Rule[]).filter((r) => normStatus(r.status_name) === wanted);

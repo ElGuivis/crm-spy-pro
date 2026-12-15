@@ -325,3 +325,25 @@ Deno.test("Entregue com etiqueta entregue hoje: aviso sai", async () => {
   await run(db, dbOrder(), "Pedido Entregue");
   assertEquals(db.tables.message_queue.length, 1);
 });
+
+Deno.test("configuração só para algumas formas de pagamento: cartão em análise não recebe o aviso de pagamento na entrega", async () => {
+  const seed = baseSeed();
+  (seed.order_notification_configs[0] as Row).payment_codes = ["proxy-entrega-v1-entrega"];
+  (seed.order_notification_status_rules[0] as Row).status_name = "Pagamento em análise";
+  const cod = { pagamentos: [{ forma_pagamento: { codigo: "proxy-entrega-v1-entrega", nome: "Pagamento na entrega" } }] };
+  const card = { pagamentos: [{ forma_pagamento: { codigo: "proxy-pagali-v2-cartao", nome: "Cartão" } }] };
+  const db1 = fakeDb(seed);
+  await run(db1, dbOrder({ raw_json: card }), "Pagamento em análise");
+  assertEquals(db1.tables.message_queue.length, 0);
+  const db2 = fakeDb(seed);
+  await run(db2, dbOrder({ raw_json: cod }), "Pagamento em análise");
+  assertEquals(db2.tables.message_queue.length, 1);
+  // sem forma de pagamento no pedido: a configuração filtrada não vale
+  const db3 = fakeDb(seed);
+  await run(db3, dbOrder(), "Pagamento em análise");
+  assertEquals(db3.tables.message_queue.length, 0);
+  // configuração sem filtro continua valendo para todas
+  const db4 = fakeDb(baseSeed());
+  await run(db4, dbOrder({ raw_json: card }));
+  assertEquals(db4.tables.message_queue.length, 1);
+});

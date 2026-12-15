@@ -12137,6 +12137,7 @@ export type Database = {
           integration_id: string | null
           is_active: boolean | null
           name: string
+          payment_codes: string[] | null
           send_via_email: boolean | null
           send_via_whatsapp: boolean | null
           send_window_enabled: boolean
@@ -12154,6 +12155,7 @@ export type Database = {
           integration_id?: string | null
           is_active?: boolean | null
           name?: string
+          payment_codes?: string[] | null
           send_via_email?: boolean | null
           send_via_whatsapp?: boolean | null
           send_window_enabled?: boolean
@@ -12171,6 +12173,7 @@ export type Database = {
           integration_id?: string | null
           is_active?: boolean | null
           name?: string
+          payment_codes?: string[] | null
           send_via_email?: boolean | null
           send_via_whatsapp?: boolean | null
           send_window_enabled?: boolean

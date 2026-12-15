@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict jK1ODinbazPQ7Kqsi5M0CCoxPVSTZcd5UEWSJhyz3ROn4IMdgH3oJQDBhZoUpDc
+\restrict MS0q6Wg00JHIVwMzFFREMytToYcN50oNa42zPad4AuWVsENeGOtuDmHKYwwRdT2
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -11120,6 +11120,7 @@ CREATE TABLE public.order_notification_configs (
     send_window_enabled boolean DEFAULT true NOT NULL,
     send_window_start smallint DEFAULT 8 NOT NULL,
     send_window_end smallint DEFAULT 21 NOT NULL,
+    payment_codes text[],
     CONSTRAINT order_notification_configs_window_chk CHECK ((((send_window_start >= 0) AND (send_window_start <= 23)) AND ((send_window_end >= 1) AND (send_window_end <= 24)) AND (send_window_start < send_window_end)))
 );
 
@@ -25746,5 +25747,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jK1ODinbazPQ7Kqsi5M0CCoxPVSTZcd5UEWSJhyz3ROn4IMdgH3oJQDBhZoUpDc
+\unrestrict MS0q6Wg00JHIVwMzFFREMytToYcN50oNa42zPad4AuWVsENeGOtuDmHKYwwRdT2
 
