@@ -2,7 +2,7 @@
 // = data da compra + carência configurada na tela (releaseAtFor). O cupom só é criado na liberação (li-cashback, modo credit_id),
 // depois de conferir de novo que o pedido não foi cancelado/devolvido e que o cliente não está na lista de exclusão.
 import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { cashbackBase, creditFor, isReversedStatus, releaseAtFor } from "../_shared/cashback-rules.ts";
+import { cashbackBase, creditFor, isDeliveredStatus, isReversedStatus, releaseAtFor } from "../_shared/cashback-rules.ts";
 import { isExcluded } from "../_shared/cashback-credit.ts";
 import type { DomainEvent, LiOrderRow, Outcome } from "./consumers.ts";
 
@@ -22,9 +22,20 @@ export async function cashbackConsumer(supabase: Supabase, ev: DomainEvent, orde
   const { data: config } = await q.limit(1).maybeSingle();
   const triggers = ((config as { trigger_statuses?: string[] } | null)?.trigger_statuses ?? []) as string[];
   if (!config || !triggers.length) return { status: "skipped", detail: "cashback desligado para a loja" };
+  const cfg = config as Record<string, number | string | boolean | null>;
+
+  // Pedido entregue com crédito esperando a entrega: libera já (o cron de 15 min pega), sem esperar a próxima conferência.
+  if (isDeliveredStatus(order.status_name)) {
+    const { data: waiting } = await supabase.from("cashback_credits").select("id").eq("tenant_id", order.tenant_id)
+      .eq("order_number", String(order.order_number)).eq("status", "pending").maybeSingle();
+    if (waiting) {
+      const at = new Date(releaseAtFor(order.created_at_remote, Number(cfg.release_delay_days ?? 0))).toISOString();
+      await supabase.from("cashback_credits").update({ release_at: at, skip_reason: null }).eq("id", (waiting as { id: string }).id).eq("status", "pending");
+      return { status: "done", detail: `pedido entregue: credito libera em ${at}` };
+    }
+  }
   if (!triggers.some((s) => s.toLowerCase() === status)) return { status: "skipped", detail: "status nao e gatilho" };
 
-  const cfg = config as Record<string, number | string | boolean | null>;
   const base = cashbackBase(order.totals_json, cfg.base_excludes_shipping as boolean | null);
   if (!base) return { status: "skipped", detail: "pedido sem valor" };
   const ageDays = order.created_at_remote ? (Date.now() - new Date(order.created_at_remote).getTime()) / 86_400_000 : 0;

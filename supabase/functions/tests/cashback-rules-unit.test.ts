@@ -55,3 +55,10 @@ Deno.test("entrega: cupom só depois de o pedido chegar ao cliente", () => {
   for (const s of ["Pedido Entregue", "pedido entregue", "Pedido Retirado"]) assertEquals(isDeliveredStatus(s), true);
   for (const s of ["Pedido Pago", "Pedido Enviado", "Pronto para retirada", "Pedido não entregue", "Não foi entregue", "Pedido Cancelado", "Entregue - devolvido", null, undefined, ""]) assertEquals(isDeliveredStatus(s), false);
 });
+Deno.test("espera da entrega: 3 h nos primeiros 15 dias da compra, depois 1 vez por dia", async () => {
+  const { nextDeliveryCheck } = await import("../_shared/cashback-credit.ts");
+  const h = 3_600_000, now = Date.parse("2026-12-15T15:00:00Z");
+  assertEquals(nextDeliveryCheck("2026-12-08T15:00:00Z", now), now + 3 * h);
+  assertEquals(nextDeliveryCheck("2026-11-15T15:00:00Z", now), now + 24 * h);
+  assertEquals(nextDeliveryCheck(null, now), now + 3 * h);
+});

@@ -8,6 +8,7 @@ type Supabase = ReturnType<typeof createClient>;
 export const MAX_RELEASE_ATTEMPTS = 5;
 const RETRY_MINUTES = 30;
 const DELIVERY_RECHECK_HOURS = 3;
+const DELIVERY_FAST_CHECK_DAYS = 15;
 
 export interface CashbackCredit {
   id: string; tenant_id: string; config_id: string | null; integration_id: string | null;
@@ -36,11 +37,19 @@ export async function orderDelivered(supabase: Supabase, liOrderId: string | nul
   return !!data;
 }
 
-/** Carência vencida mas o pedido ainda não foi entregue: o crédito volta a esperar e é conferido de novo em algumas horas (não conta como tentativa). */
-export async function waitForDelivery(supabase: Supabase, id: string, statusName: string | null): Promise<void> {
+/** Próxima conferência da entrega: a cada 3 h nos primeiros 15 dias da compra, depois 1 vez por dia (pedido parado em "Enviado"). */
+export function nextDeliveryCheck(purchasedAt: string | null | undefined, now: number = Date.now()): number {
+  const bought = purchasedAt ? new Date(purchasedAt).getTime() : NaN;
+  const ageDays = Number.isFinite(bought) ? (now - bought) / 86_400_000 : 0;
+  return now + (ageDays > DELIVERY_FAST_CHECK_DAYS ? 24 : DELIVERY_RECHECK_HOURS) * 3_600_000;
+}
+
+/** Carência vencida mas o pedido ainda não foi entregue: o crédito volta a esperar e é conferido de novo depois (não conta como tentativa).
+ *  Quando o pedido vira "Entregue", o consumidor do evento puxa a liberação para a hora (cashback-consumer). */
+export async function waitForDelivery(supabase: Supabase, id: string, statusName: string | null, purchasedAt?: string | null): Promise<void> {
   await supabase.from("cashback_credits").update({
     status: "pending",
-    release_at: new Date(Date.now() + DELIVERY_RECHECK_HOURS * 3_600_000).toISOString(),
+    release_at: new Date(nextDeliveryCheck(purchasedAt)).toISOString(),
     skip_reason: `Aguardando a entrega do pedido (status na loja: ${statusName ?? "desconhecido"})`,
   }).eq("id", id);
 }

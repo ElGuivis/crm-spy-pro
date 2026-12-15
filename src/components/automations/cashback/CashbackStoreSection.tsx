@@ -124,7 +124,7 @@ export function CashbackStoreSection({
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Selecione os status que irão disparar a criação do cupom de cashback
+          Selecione os status que registram o crédito de cashback do pedido. O cupom só sai depois da entrega e da carência.
         </p>
       </div>
     </>

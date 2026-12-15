@@ -14,6 +14,7 @@ import { sendEmail as sharedSendEmail, getEmailConfig } from "../_shared/email-s
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import type { CashbackPayload } from "./types.ts";
 import { BRT_TZ, brtDate, brtDateAfter, inSendWindow, nextSendWindowStart } from "../_shared/brt.ts";
+import { isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { buildCashbackSpec, creditFor, extraTemplateVars, isReversedStatus } from "../_shared/cashback-rules.ts";
 import { claimCredit, deferCredit, isExcluded, markFinal, markReleased, markRetry, orderDelivered, waitForDelivery, type CashbackCredit } from "../_shared/cashback-credit.ts";
 
@@ -45,6 +46,9 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(supabaseUrl, supabaseKey);
 
+    // Só existe o modo liberação: sem credit_id o cupom sairia sem conferir entrega, cancelamento e exclusão.
+    if (!payload.credit_id) return reply({ success: false, error: 'credit_id obrigatório' }, 400);
+
     // Modo liberação: o pedido já virou um crédito (cashback_credits); aqui ele é conferido de novo, vira cupom e o cliente é avisado.
     if (payload.credit_id) {
       claimed = await claimCredit(supabase, payload.credit_id);
@@ -53,6 +57,26 @@ Deno.serve(async (req) => {
         await deferCredit(supabase, claimed.id, nextSendWindowStart());
         released = true;
         return reply({ success: false, skipped: true, deferred: true, error: 'Fora da janela de envio; liberação adiada' });
+      }
+      // O pedido pode ter mudado desde a compra: cancelado/devolvido e cliente excluído não ganham; sem entrega, espera.
+      // (antes da checagem de saldo: sem tokens o crédito gastaria tentativas mesmo só esperando a entrega)
+      const { data: ord } = await supabase.from('li_orders').select('id, status_name, created_at_remote').eq('tenant_id', claimed.tenant_id).eq('order_number', claimed.order_number).maybeSingle();
+      if (!ord || isReversedStatus(ord.status_name)) {
+        const why = `Pedido com status "${ord?.status_name ?? 'não encontrado'}" na liberação`;
+        await markFinal(supabase, claimed.id, 'cancelled', why);
+        released = true;
+        return reply({ success: false, skipped: true, error: why });
+      }
+      if (await isExcluded(supabase, claimed.tenant_id, claimed.customer_email, claimed.customer_phone)) {
+        await markFinal(supabase, claimed.id, 'skipped', 'Cliente na lista de exclusão');
+        released = true;
+        return reply({ success: false, skipped: true, error: 'Cliente na lista de exclusão' });
+      }
+      // Cupom só depois que o pedido chegou ao cliente (15/12/2026: com gatilho em "Pago"/"Enviado" saía antes da entrega).
+      if (!(await orderDelivered(supabase, ord.id as string, ord.status_name as string | null))) {
+        await waitForDelivery(supabase, claimed.id, ord.status_name as string | null, ord.created_at_remote as string | null);
+        released = true;
+        return reply({ success: false, skipped: true, deferred: true, error: `Aguardando entrega (status "${ord.status_name}")` });
       }
       Object.assign(payload, {
         order_id: claimed.order_ref ?? claimed.order_number, order_number: claimed.order_number,
@@ -143,28 +167,6 @@ Deno.serve(async (req) => {
       }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
-    }
-
-    // Na liberação o pedido pode ter mudado desde a compra: cancelado/devolvido e cliente excluído não ganham.
-    if (claimed) {
-      const { data: ord } = await supabase.from('li_orders').select('id, status_name').eq('tenant_id', claimed.tenant_id).eq('order_number', claimed.order_number).maybeSingle();
-      if (!ord || isReversedStatus(ord.status_name)) {
-        const why = `Pedido com status "${ord?.status_name ?? 'não encontrado'}" na liberação`;
-        await markFinal(supabase, claimed.id, 'cancelled', why);
-        released = true;
-        return reply({ success: false, skipped: true, error: why });
-      }
-      // Cupom só depois que o pedido chegou ao cliente (15/12/2026: com gatilho em "Pago"/"Enviado" saía antes da entrega).
-      if (!(await orderDelivered(supabase, ord.id as string, ord.status_name as string | null))) {
-        await waitForDelivery(supabase, claimed.id, ord.status_name as string | null);
-        released = true;
-        return reply({ success: false, skipped: true, deferred: true, error: `Aguardando entrega (status "${ord.status_name}")` });
-      }
-      if (await isExcluded(supabase, claimed.tenant_id, claimed.customer_email, claimed.customer_phone)) {
-        await markFinal(supabase, claimed.id, 'skipped', 'Cliente na lista de exclusão');
-        released = true;
-        return reply({ success: false, skipped: true, error: 'Cliente na lista de exclusão' });
-      }
     }
 
     // Idempotência: se já existe cupom de cashback deste pedido (ex.: queda do servidor entre criar o cupom e marcar o crédito), não cria outro.
@@ -468,8 +470,16 @@ Deno.serve(async (req) => {
       ...(emailSent ? [{ target: { email: payload.customer_email, phone: payload.customer_phone }, channel: 'email' as const, purpose: 'cashback' as const, ref: config.id }] : []),
     ]);
 
+    // Número sem WhatsApp: repetir não adianta (antes ia para a fila, falhava de novo e os lembretes saíam "enviados" sem chegar).
+    const waNoAccount = !whatsappSent && !!whatsappError && isPermanentRecipientError(whatsappError);
+    if (waNoAccount && savedCoupon && !config.send_via_email) {
+      await supabase.from('cashback_reminders').update({ status: 'skipped', error_message: 'Número sem WhatsApp' }).eq('coupon_id', savedCoupon.id).eq('status', 'pending');
+    }
+
     // Queue failed messages for retry
-    if (!whatsappSent && waRule.ok && config.send_via_whatsapp && payload.customer_phone && config.whatsapp_integration_id) {
+    const waQueued = !whatsappSent && !waNoAccount && waRule.ok && !!config.send_via_whatsapp && !!payload.customer_phone && !!config.whatsapp_integration_id;
+    const emQueued = !emailSent && emRule.ok && !!config.send_via_email && !!payload.customer_email && !!config.email_integration_id;
+    if (waQueued) {
       const messageTemplate = config.message_template || 'Olá {{cliente_nome}}! 🎉 Obrigado pela sua compra! Use o cupom {{cupom}} e ganhe {{valor_cupom}} de desconto na próxima compra. Válido até {{validade}}.';
       const formattedMessage = messageTemplate
         .replace(/\{\{cliente_nome\}\}/g, payload.customer_name)
@@ -491,7 +501,7 @@ Deno.serve(async (req) => {
       log.info(`[LI-CASHBACK] WhatsApp queued for retry`);
     }
 
-    if (!emailSent && emRule.ok && config.send_via_email && payload.customer_email && config.email_integration_id) {
+    if (emQueued) {
       const emailSubject = (config.email_subject || 'Seu cupom de desconto!')
         .replace(/\{\{cliente_nome\}\}/g, payload.customer_name)
         .replace(/\{\{cupom\}\}/g, couponCode);
@@ -532,7 +542,8 @@ Deno.serve(async (req) => {
         whatsapp_error: whatsappError,
         email_sent: emailSent,
         email_error: emailError,
-        queued_for_retry: !whatsappSent || !emailSent
+        queued_for_retry: waQueued || emQueued,
+        whatsapp_no_account: waNoAccount
       }
     });
 

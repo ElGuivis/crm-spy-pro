@@ -13,6 +13,7 @@ import { unsubscribeFor } from "../_shared/email-unsubscribe-link.ts";
 import { brtDate, brtDayStartIso, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
+import { isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
 
@@ -142,7 +143,7 @@ Deno.serve(async (req) => {
           }
         }
 
-        let whatsappSent = false, emailSent = false;
+        let whatsappSent = false, emailSent = false, waNoAccount = false;
         const config = reminder.config;
         // lembrete agendado antes da etiqueta: o link da loja sai com utm_campaign=crm-cashback-lembrete (o que já tem etiqueta fica igual)
         if (tenantId && reminder.message) reminder.message = tagStoreLinks(reminder.message, await storeHostsFor(tenantId), { campaign: 'crm-cashback-lembrete' });
@@ -158,6 +159,7 @@ Deno.serve(async (req) => {
             const waConfig: WhatsAppConfig = { evolutionApiUrl: evolutionUrl, evolutionApiKey, instanceName };
             const result = await sharedSendWhatsApp(waConfig, reminder.coupon.customer_phone, reminder.message);
             whatsappSent = result.success;
+            waNoAccount = !result.success && !!result.error && isPermanentRecipientError(result.error); // número sem WhatsApp: não adianta repetir
 
             // Create automation conversation for reminder
             if (whatsappSent && config?.whatsapp_integration_id) {
@@ -195,7 +197,7 @@ Deno.serve(async (req) => {
         ]);
 
         // Queue failed messages for retry
-        if (!whatsappSent && waRule.ok && config?.send_via_whatsapp !== false && reminder.coupon?.customer_phone && config?.whatsapp_integration_id) {
+        if (!whatsappSent && !waNoAccount && waRule.ok && config?.send_via_whatsapp !== false && reminder.coupon?.customer_phone && config?.whatsapp_integration_id) {
           await supabase.from('message_queue').insert({
             tenant_id: tenantId,
             channel: 'whatsapp',
@@ -225,8 +227,9 @@ Deno.serve(async (req) => {
         }
 
         // Mark as sent if at least one channel delivered or queued for retry
-        const anyQueued = (!whatsappSent && config?.send_via_whatsapp !== false && reminder.coupon?.customer_phone && config?.whatsapp_integration_id) || (!emailSent && reminder.coupon?.customer_email && config?.send_via_email);
-        
+        const anyQueued = (!whatsappSent && !waNoAccount && config?.send_via_whatsapp !== false && reminder.coupon?.customer_phone && config?.whatsapp_integration_id) || (!emailSent && reminder.coupon?.customer_email && config?.send_via_email);
+        if (waNoAccount && !emailSent && !anyQueued) throw new Error('Número sem WhatsApp');
+
         if (whatsappSent || emailSent || anyQueued) {
           // Only deduct tokens if at least one channel actually delivered
           if ((whatsappSent || emailSent) && tenantId) {
