@@ -24,3 +24,11 @@ Deno.test("tempo esgotado e ambiguo (nao repete); erro 500 nao", () => {
   assertEquals(isAmbiguousSendError('Evolution API error: {"status":500}'), false);
   assertEquals(isAmbiguousSendError('Evolution API error: {"exists":false}'), false);
 });
+
+Deno.test("Evolution respondeu 400 Connection Closed: recusou, nao e ambiguo (repete quando o numero voltar)", () => {
+  assertEquals(isAmbiguousSendError('HTTP 400: {"status":400,"error":"Bad Request","response":{"message":["Error: Connection Closed"]}}'), false);
+  assertEquals(isAmbiguousSendError('Evolution API error: {"status":400,"error":"Bad Request","response":{"message":["Error: Connection Closed"]}}'), false);
+  // sem resposta do provedor continua ambiguo
+  assertEquals(isAmbiguousSendError("Error: Connection Closed"), true);
+  assertEquals(isAmbiguousSendError('HTTP 504: upstream timed out'), true);
+});

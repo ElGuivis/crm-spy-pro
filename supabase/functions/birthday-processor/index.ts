@@ -14,6 +14,7 @@ import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
 import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { buildBirthdaySpec, birthdayVars, fillBirthday } from "../_shared/birthday-coupon.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
+import { NO_WHATSAPP_ERROR, whatsappExists } from "../_shared/whatsapp-exists.ts";
 
 const MAX_FAILED_ATTEMPTS_PER_DAY = 3;
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
@@ -297,6 +298,20 @@ Deno.serve(async (req) => {
             }
             execId = reserve.data.id as string;
 
+            // Número sem WhatsApp: não manda por ele; se o e-mail também não puder levar, nem cria o cupom
+            // (antes o cupom era criado e ficava ativo na loja sem ninguém receber).
+            const emailUsable = !!(config.email_enabled && config.email_integration_id && customer.email && !emailBlocked);
+            let waNoAccount = false;
+            if (whatsappConfig && customer.phone && !waBlocked) {
+              const exists = await whatsappExists(whatsappConfig.evolutionApiUrl, whatsappConfig.evolutionApiKey, String(whatsappConfig.instanceName), formatPhoneNumber(customer.phone));
+              waNoAccount = exists === false;
+            }
+            if (waNoAccount && !emailUsable) {
+              log.info(`[BIRTHDAY] ${customer.name}: número sem WhatsApp e sem e-mail liberado, sem cupom e sem envio`);
+              await supabase.from('birthday_executions').update({ status: 'failed', error_message: NO_WHATSAPP_ERROR }).eq('id', execId);
+              continue;
+            }
+
             // Cupom: loja integrada pelo emissor único (livro-razão, nova tentativa em 429, código sem colisão);
             // outras lojas seguem só com o código sorteado, como antes.
             attempted++;
@@ -342,7 +357,7 @@ Deno.serve(async (req) => {
             let errorMsg: string | null = null;
 
             // Send WhatsApp
-            if (whatsappConfig && customer.phone && !waBlocked) {
+            if (whatsappConfig && customer.phone && !waBlocked && !waNoAccount) {
               const result = await sendWhatsAppMessage(whatsappConfig, customer.phone, message);
               if (result.success) {
                 sent = true; waSent = true;
