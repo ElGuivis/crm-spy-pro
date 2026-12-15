@@ -52,7 +52,7 @@ export function CashbackRulesSection({ config, setConfig }: Props) {
               onChange={(e) => set({ releaseDelayDays: Math.max(0, parseInt(e.target.value) || 0) })} />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">dias</span>
           </div>
-          <p className="text-xs text-muted-foreground">Contados da data da compra. O cupom só sai depois que o pedido foi entregue (status "Entregue" na loja ou etiqueta entregue no Melhor Envio); até lá o crédito fica aguardando. Antes de liberar, o sistema confere de novo se o pedido não foi cancelado ou devolvido.</p>
+          <p className="text-xs text-muted-foreground">Contados da entrega (status "Entregue" na loja ou etiqueta entregue no Melhor Envio), como o prazo de arrependimento. Até a entrega o crédito fica aguardando. Antes de liberar, o sistema confere de novo se o pedido não foi cancelado ou devolvido.</p>
         </div>
 
         <div className="space-y-2">
@@ -118,7 +118,7 @@ export function CashbackRulesSection({ config, setConfig }: Props) {
         {sim.credit > 0 ? (
           <p className="text-muted-foreground">
             Crédito de <strong className="text-foreground">{brl(sim.credit)}</strong>
-            {config.releaseDelayDays > 0 ? `, liberado ${config.releaseDelayDays} dias depois da compra` : ", liberado na hora"}
+            {config.releaseDelayDays > 0 ? `, liberado ${config.releaseDelayDays} dias depois da entrega` : ", liberado na entrega"}
             {`, válido por ${config.durationDays} dias. `}
             {capped
               ? <>Na próxima compra abate até <strong className="text-foreground">{config.maxCartPercent}% do carrinho</strong>, no máximo {brl(sim.credit)}</>

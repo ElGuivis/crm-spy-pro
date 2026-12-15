@@ -15,8 +15,8 @@ import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import type { CashbackPayload } from "./types.ts";
 import { BRT_TZ, brtDate, brtDateAfter, inSendWindow, nextSendWindowStart } from "../_shared/brt.ts";
 import { isPermanentRecipientError } from "../_shared/outbound-errors.ts";
-import { buildCashbackSpec, creditFor, extraTemplateVars, isReversedStatus } from "../_shared/cashback-rules.ts";
-import { claimCredit, deferCredit, isExcluded, markFinal, markReleased, markRetry, orderDelivered, waitForDelivery, type CashbackCredit } from "../_shared/cashback-credit.ts";
+import { buildCashbackSpec, creditFor, extraTemplateVars, isReversedStatus, releaseAtFor } from "../_shared/cashback-rules.ts";
+import { claimCredit, deferCredit, isExcluded, markFinal, markReleased, markRetry, orderDeliveredAt, waitForDelivery, waitGracePeriod, type CashbackCredit } from "../_shared/cashback-credit.ts";
 
 let log: Logger = createLogger("li-cashback", "init");
 
@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
       }
       // O pedido pode ter mudado desde a compra: cancelado/devolvido e cliente excluído não ganham; sem entrega, espera.
       // (antes da checagem de saldo: sem tokens o crédito gastaria tentativas mesmo só esperando a entrega)
-      const { data: ord } = await supabase.from('li_orders').select('id, status_name, created_at_remote').eq('tenant_id', claimed.tenant_id).eq('order_number', claimed.order_number).maybeSingle();
+      const { data: ord } = await supabase.from('li_orders').select('id, status_name, created_at_remote, updated_at_remote').eq('tenant_id', claimed.tenant_id).eq('order_number', claimed.order_number).maybeSingle();
       if (!ord || isReversedStatus(ord.status_name)) {
         const why = `Pedido com status "${ord?.status_name ?? 'não encontrado'}" na liberação`;
         await markFinal(supabase, claimed.id, 'cancelled', why);
@@ -73,10 +73,22 @@ Deno.serve(async (req) => {
         return reply({ success: false, skipped: true, error: 'Cliente na lista de exclusão' });
       }
       // Cupom só depois que o pedido chegou ao cliente (15/12/2026: com gatilho em "Pago"/"Enviado" saía antes da entrega).
-      if (!(await orderDelivered(supabase, ord.id as string, ord.status_name as string | null))) {
+      const deliveredAt = await orderDeliveredAt(supabase, claimed.tenant_id, ord.id as string, ord.status_name as string | null, ord.updated_at_remote as string | null);
+      if (!deliveredAt) {
         await waitForDelivery(supabase, claimed.id, ord.status_name as string | null, ord.created_at_remote as string | null);
         released = true;
         return reply({ success: false, skipped: true, deferred: true, error: `Aguardando entrega (status "${ord.status_name}")` });
+      }
+      // Carência conta da ENTREGA (15/12/2026, decisão do usuário: os 7 dias de arrependimento contam do recebimento).
+      const { data: delayCfg } = claimed.config_id
+        ? await supabase.from('cashback_configs').select('release_delay_days').eq('id', claimed.config_id).maybeSingle()
+        : { data: null };
+      const graceDays = Number((delayCfg as { release_delay_days?: number } | null)?.release_delay_days ?? 0);
+      const dueAt = releaseAtFor(deliveredAt, graceDays);
+      if (dueAt > Date.now() + 60_000) {
+        await waitGracePeriod(supabase, claimed.id, new Date(dueAt), deliveredAt, graceDays);
+        released = true;
+        return reply({ success: false, skipped: true, deferred: true, error: `Carência: libera em ${new Date(dueAt).toISOString()}` });
       }
       Object.assign(payload, {
         order_id: claimed.order_ref ?? claimed.order_number, order_number: claimed.order_number,

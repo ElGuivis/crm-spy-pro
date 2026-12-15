@@ -16,12 +16,12 @@ export interface Outcome { status: "done" | "skipped" | "deferred"; detail?: str
 
 export interface LiOrderRow {
   id: string; order_number: string; status_name: string | null; integration_id: string | null; tenant_id: string;
-  created_at_remote: string | null; totals_json: { total?: number | null; subtotal?: number | null; discount?: number | null; shipping?: number | null } | null; raw_json: Record<string, unknown> | null;
+  created_at_remote: string | null; updated_at_remote?: string | null; totals_json: { total?: number | null; subtotal?: number | null; discount?: number | null; shipping?: number | null } | null; raw_json: Record<string, unknown> | null;
 }
 
 export async function loadOrder(supabase: Supabase, ev: DomainEvent): Promise<LiOrderRow | null> {
   const { data } = await supabase.from("li_orders")
-    .select("id, order_number, status_name, integration_id, tenant_id, created_at_remote, totals_json, raw_json")
+    .select("id, order_number, status_name, integration_id, tenant_id, created_at_remote, updated_at_remote, totals_json, raw_json")
     .eq("id", ev.ref_id).maybeSingle();
   return (data as LiOrderRow | null) ?? null;
 }

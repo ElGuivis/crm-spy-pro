@@ -1,9 +1,9 @@
-// Cashback por pedido: no status gatilho da configuração, o pedido vira um CRÉDITO (cashback_credits) com data de liberação
-// = data da compra + carência configurada na tela (releaseAtFor). O cupom só é criado na liberação (li-cashback, modo credit_id),
-// depois de conferir de novo que o pedido não foi cancelado/devolvido e que o cliente não está na lista de exclusão.
+// Cashback por pedido: no status gatilho da configuração, o pedido vira um CRÉDITO (cashback_credits). A carência conta da
+// ENTREGA (15/12/2026); enquanto o pedido não chega, a data de liberação usa a compra como piso e a liberação reconfere.
+// O cupom só é criado na liberação (li-cashback, modo credit_id), depois de conferir de novo entrega, cancelamento e exclusão.
 import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { cashbackBase, creditFor, isDeliveredStatus, isReversedStatus, releaseAtFor } from "../_shared/cashback-rules.ts";
-import { isExcluded } from "../_shared/cashback-credit.ts";
+import { isExcluded, orderDeliveredAt } from "../_shared/cashback-credit.ts";
 import type { DomainEvent, LiOrderRow, Outcome } from "./consumers.ts";
 
 type Supabase = ReturnType<typeof createClient>;
@@ -24,12 +24,15 @@ export async function cashbackConsumer(supabase: Supabase, ev: DomainEvent, orde
   if (!config || !triggers.length) return { status: "skipped", detail: "cashback desligado para a loja" };
   const cfg = config as Record<string, number | string | boolean | null>;
 
-  // Pedido entregue com crédito esperando a entrega: libera já (o cron de 15 min pega), sem esperar a próxima conferência.
-  if (isDeliveredStatus(order.status_name)) {
+  // Pedido entregue com crédito esperando: remarca para entrega + carência (o cron de 15 min pega), sem esperar a próxima conferência.
+  const deliveredAt = isDeliveredStatus(order.status_name)
+    ? await orderDeliveredAt(supabase, order.tenant_id, order.id, order.status_name, order.updated_at_remote ?? ev.created_at)
+    : null;
+  if (deliveredAt) {
     const { data: waiting } = await supabase.from("cashback_credits").select("id").eq("tenant_id", order.tenant_id)
       .eq("order_number", String(order.order_number)).eq("status", "pending").maybeSingle();
     if (waiting) {
-      const at = new Date(releaseAtFor(order.created_at_remote, Number(cfg.release_delay_days ?? 0))).toISOString();
+      const at = new Date(releaseAtFor(deliveredAt, Number(cfg.release_delay_days ?? 0))).toISOString();
       await supabase.from("cashback_credits").update({ release_at: at, skip_reason: null }).eq("id", (waiting as { id: string }).id).eq("status", "pending");
       return { status: "done", detail: `pedido entregue: credito libera em ${at}` };
     }
@@ -55,7 +58,7 @@ export async function cashbackConsumer(supabase: Supabase, ev: DomainEvent, orde
   const phone = String(cli.telefone_celular || cli.telefone_principal || "") || null;
   const credit = creditFor(base, cfg as unknown as Parameters<typeof creditFor>[1]);
   const now = Date.now();
-  const releaseAt = releaseAtFor(order.created_at_remote, Number(cfg.release_delay_days ?? 0), now);
+  const releaseAt = releaseAtFor(deliveredAt ?? order.created_at_remote, Number(cfg.release_delay_days ?? 0), now);
   const row = {
     tenant_id: order.tenant_id, config_id: cfg.id as string, integration_id: order.integration_id, order_number: orderNumber,
     order_ref: String(order.raw_json?.id ?? order.id), li_customer_id: cli.id != null ? String(cli.id) : null,

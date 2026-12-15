@@ -74,8 +74,9 @@ export function extraTemplateVars(cfg: CashbackRuleConfig, credit: number): { pe
 }
 
 /**
- * Quando o crédito libera: carência contada da DATA DA COMPRA (como a tela promete), não do dia em que o pedido chegou no
- * status gatilho. Nunca antes de agora: pedido que chega no gatilho com a carência já vencida libera na hora.
+ * Quando o crédito libera: data de início + carência, nunca antes de agora. Desde 15/12/2026 a carência conta da ENTREGA
+ * (os 7 dias de arrependimento do CDC contam do recebimento); antes da entrega o crédito usa a data da compra como piso
+ * (ninguém recebe antes de comprar) e a liberação reconfere a entrega e remarca (li-cashback).
  */
 export function releaseAtFor(purchasedAt: string | null | undefined, delayDays: number, now: number = Date.now()): number {
   const bought = purchasedAt ? new Date(purchasedAt).getTime() : NaN;
@@ -92,4 +93,14 @@ export function isReversedStatus(statusName: string | null | undefined): boolean
 export function isDeliveredStatus(statusName: string | null | undefined): boolean {
   const s = statusName ?? "";
   return /entregue|retirado/i.test(s) && !/n[aã]o\s+(foi\s+)?(entregue|retirado)/i.test(s) && !isReversedStatus(s);
+}
+
+/** A data mais cedo entre as informadas (ISO); null se nenhuma for válida. */
+export function earliestIso(dates: Array<string | null | undefined>): string | null {
+  let best = NaN;
+  for (const d of dates) {
+    const ms = d ? Date.parse(d) : NaN;
+    if (Number.isFinite(ms) && !(ms >= best)) best = ms;
+  }
+  return Number.isFinite(best) ? new Date(best).toISOString() : null;
 }

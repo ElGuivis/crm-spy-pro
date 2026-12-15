@@ -1,7 +1,7 @@
 // Ciclo de vida do crédito de cashback (tabela cashback_credits): pendente -> liberando -> liberado | cancelado | ignorado | falhou.
 // A reivindicação é atômica (UPDATE condicionado ao status): o consumidor do pedido e o cron podem tentar o mesmo crédito sem enviar duas vezes.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { isDeliveredStatus } from "./cashback-rules.ts";
+import { earliestIso, isDeliveredStatus } from "./cashback-rules.ts";
 
 type Supabase = ReturnType<typeof createClient>;
 
@@ -29,12 +29,39 @@ export async function markReleased(supabase: Supabase, id: string, couponLedgerI
   await supabase.from("cashback_credits").update({ status: "released", released_at: new Date().toISOString(), coupon_id: couponLedgerId, last_error: null, skip_reason: null }).eq("id", id);
 }
 
-/** O pedido já chegou ao cliente? Status da loja de entrega ou etiqueta do Melhor Envio entregue (a loja às vezes demora a mudar o status). */
-export async function orderDelivered(supabase: Supabase, liOrderId: string | null, statusName: string | null): Promise<boolean> {
-  if (isDeliveredStatus(statusName)) return true;
-  if (!liOrderId) return false;
-  const { data } = await supabase.from("me_shipments").select("id").eq("li_order_id", liOrderId).eq("status", "delivered").limit(1).maybeSingle();
-  return !!data;
+/**
+ * Quando o pedido chegou ao cliente (null = ainda não chegou): a data mais cedo entre a etiqueta do Melhor Envio entregue
+ * (`delivered_at`, a loja às vezes demora a mudar o status) e o momento em que o pedido apareceu como "Entregue/Retirado"
+ * na loja (evento do pedido). Status de entrega sem nenhum registro: última alteração do pedido na loja.
+ */
+export async function orderDeliveredAt(
+  supabase: Supabase, tenantId: string, liOrderId: string | null, statusName: string | null, updatedAtRemote?: string | null,
+): Promise<string | null> {
+  const found: Array<string | null | undefined> = [];
+  if (liOrderId) {
+    const [{ data: ship }, { data: events }] = await Promise.all([
+      supabase.from("me_shipments").select("delivered_at, updated_at").eq("li_order_id", liOrderId).eq("status", "delivered")
+        .order("delivered_at", { ascending: true, nullsFirst: false }).limit(1).maybeSingle(),
+      supabase.from("domain_events").select("created_at, payload").eq("tenant_id", tenantId).eq("ref_id", liOrderId)
+        .order("created_at", { ascending: true }).limit(100),
+    ]);
+    const s = ship as { delivered_at: string | null; updated_at: string | null } | null;
+    if (s) found.push(s.delivered_at ?? s.updated_at);
+    const ev = ((events ?? []) as Array<{ created_at: string; payload: { status_name?: string } | null }>)
+      .find((e) => isDeliveredStatus(e.payload?.status_name));
+    if (ev) found.push(ev.created_at);
+  }
+  if (!found.length && isDeliveredStatus(statusName)) found.push(updatedAtRemote ?? new Date().toISOString());
+  return earliestIso(found);
+}
+
+/** Entregue, mas a carência (contada da entrega) ainda corre: volta a esperar até a data certa (não conta como tentativa). */
+export async function waitGracePeriod(supabase: Supabase, id: string, until: Date, deliveredAt: string, days: number): Promise<void> {
+  const when = new Date(deliveredAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  await supabase.from("cashback_credits").update({
+    status: "pending", release_at: until.toISOString(),
+    skip_reason: `Entregue em ${when}: libera ${days} dia(s) depois da entrega`,
+  }).eq("id", id);
 }
 
 /** Próxima conferência da entrega: a cada 3 h nos primeiros 15 dias da compra, depois 1 vez por dia (pedido parado em "Enviado"). */

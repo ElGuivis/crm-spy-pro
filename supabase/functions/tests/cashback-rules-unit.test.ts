@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildCashbackSpec, cashbackBase, creditFor, extraTemplateVars, isDeliveredStatus, isReversedStatus, minOrderFor, releaseAtFor } from "../_shared/cashback-rules.ts";
+import { buildCashbackSpec, cashbackBase, creditFor, earliestIso, extraTemplateVars, isDeliveredStatus, isReversedStatus, minOrderFor, releaseAtFor } from "../_shared/cashback-rules.ts";
 import { buildLiCouponPayload } from "../_shared/li-coupons.ts";
 
 const cfg = { discount_percentage: 10, max_cart_percent: 30, min_order_mode: "multiple", min_order_value: 10, personal_coupon: true, cumulative: true };
@@ -61,4 +61,15 @@ Deno.test("espera da entrega: 3 h nos primeiros 15 dias da compra, depois 1 vez 
   assertEquals(nextDeliveryCheck("2026-12-08T15:00:00Z", now), now + 3 * h);
   assertEquals(nextDeliveryCheck("2026-11-15T15:00:00Z", now), now + 24 * h);
   assertEquals(nextDeliveryCheck(null, now), now + 3 * h);
+});
+
+Deno.test("carência da entrega: a data mais cedo entre etiqueta e status da loja", () => {
+  // etiqueta do Melhor Envio entregue antes de a loja mudar o status: vale a etiqueta
+  assertEquals(earliestIso(["2026-12-14T21:22:00Z", "2026-12-13T16:18:00Z"]), "2026-12-13T16:18:00.000Z");
+  assertEquals(earliestIso([null, undefined, "data ruim", "2026-12-15T13:21:00Z"]), "2026-12-15T13:21:00.000Z");
+  assertEquals(earliestIso([]), null);
+  assertEquals(earliestIso([null, "x"]), null);
+  // entregue em 13/12, carência 7 -> libera em 20/12 (não 7 dias depois da compra em 09/12)
+  const now = Date.parse("2026-12-15T18:00:00Z");
+  assertEquals(new Date(releaseAtFor("2026-12-13T16:18:00Z", 7, now)).toISOString(), "2026-12-20T16:18:00.000Z");
 });
