@@ -135,12 +135,15 @@ export function useBulkCampaigns() {
     }
   };
 
+  // Arquivar em vez de excluir (15/12/2026): a exclusão apagava os contatos e o histórico (quem recebeu, quem respondeu,
+  // quem pediu para sair). A campanha arquivada sai da lista e não envia mais nada, mas os dados ficam.
   const deleteCampaign = async () => {
     if (!deleteId) return;
     try {
-      await supabase.from("campaign_contacts").delete().eq("campaign_id", deleteId);
-      await supabase.from("bulk_campaigns").delete().eq("id", deleteId);
-      toast({ title: "Campanha excluída" });
+      const { error } = await supabase.from("bulk_campaigns")
+        .update({ status: "archived", next_send_at: null, processing_lock_until: null }).eq("id", deleteId).neq("status", "processing");
+      if (error) throw error;
+      toast({ title: "Campanha arquivada", description: "Os contatos e resultados continuam guardados em Arquivadas." });
       loadCampaigns();
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : "Erro desconhecido";
@@ -148,6 +151,13 @@ export function useBulkCampaigns() {
     } finally {
       setDeleteId(null);
     }
+  };
+
+  const unarchiveCampaign = async (campaign: Campaign) => {
+    const status = campaign.completed_at ? "completed" : campaign.started_at ? "paused" : "draft";
+    const { error } = await supabase.from("bulk_campaigns").update({ status }).eq("id", campaign.id).eq("status", "archived");
+    if (error) toast({ title: "Erro ao desarquivar", description: error.message, variant: "destructive" });
+    else { toast({ title: "Campanha de volta à lista" }); loadCampaigns(); }
   };
 
   const viewDetails = async (campaign: Campaign) => {
@@ -178,6 +188,7 @@ export function useBulkCampaigns() {
     pauseCampaign,
     retryFailed,
     deleteCampaign,
+    unarchiveCampaign,
     viewDetails,
     detailsCampaign,
     setDetailsCampaign,

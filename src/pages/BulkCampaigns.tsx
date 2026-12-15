@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Send, Plus, Loader2, Coins } from "lucide-react";
+import { Send, Plus, Loader2, Coins, Archive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTokens } from "@/contexts/TokenContext";
 import {
@@ -20,15 +20,19 @@ const BulkCampaignsPage = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [editCampaign, setEditCampaign] = useState<Campaign | null>(null);
   const [abTestCampaign, setAbTestCampaign] = useState<Campaign | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const {
     campaigns, integrations, loading,
     loadCampaigns, loadIntegrations,
-    startCampaign, pauseCampaign, retryFailed, deleteCampaign,
+    startCampaign, pauseCampaign, retryFailed, deleteCampaign, unarchiveCampaign,
     viewDetails,
     detailsCampaign, setDetailsCampaign,
     detailsContacts, detailsLoading,
     deleteId, setDeleteId,
   } = useBulkCampaigns();
+
+  const archivedCount = campaigns.filter((c) => c.status === "archived").length;
+  const listed = campaigns.filter((c) => (c.status === "archived") === showArchived);
 
   useEffect(() => {
     loadCampaigns();
@@ -57,11 +61,22 @@ const BulkCampaignsPage = () => {
 
       <CampaignStatsBar campaigns={campaigns} />
 
+      {(archivedCount > 0 || showArchived) && (
+        <div className="flex justify-end">
+          <Button variant="ghost" size="sm" className="gap-2" onClick={() => setShowArchived((v) => !v)}>
+            <Archive className="h-4 w-4" />
+            {showArchived ? "Voltar às campanhas" : `Arquivadas (${archivedCount})`}
+          </Button>
+        </div>
+      )}
+
       {/* Campaign List */}
       {loading ? (
         <div className="flex items-center justify-center py-16">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
+      ) : showArchived && listed.length === 0 ? (
+        <p className="py-16 text-center text-muted-foreground">Nenhuma campanha arquivada.</p>
       ) : campaigns.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 mb-4">
@@ -76,7 +91,7 @@ const BulkCampaignsPage = () => {
         </div>
       ) : (
         <div className="space-y-3">
-          {campaigns.map((campaign) => (
+          {listed.map((campaign) => (
             <CampaignCard
               key={campaign.id}
               campaign={campaign}
@@ -84,6 +99,7 @@ const BulkCampaignsPage = () => {
               onPause={pauseCampaign}
               onView={viewDetails}
               onDelete={setDeleteId}
+              onUnarchive={unarchiveCampaign}
               onEdit={setEditCampaign}
               onRetryFailed={retryFailed}
               onCreateABTest={setAbTestCampaign}
@@ -126,15 +142,15 @@ const BulkCampaignsPage = () => {
       <AlertDialog open={!!deleteId} onOpenChange={(open) => { if (!open) setDeleteId(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Excluir campanha?</AlertDialogTitle>
+            <AlertDialogTitle>Arquivar campanha?</AlertDialogTitle>
             <AlertDialogDescription>
-              Todos os contatos e dados da campanha serão removidos permanentemente.
+              A campanha sai da lista e não envia mais nada. Os contatos e resultados (quem recebeu, respondeu ou pediu para sair) continuam guardados em Arquivadas.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={deleteCampaign} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Excluir
+            <AlertDialogAction onClick={deleteCampaign}>
+              Arquivar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

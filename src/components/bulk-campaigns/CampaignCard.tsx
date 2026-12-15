@@ -1,6 +1,6 @@
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Send, Play, Pause, Trash2, Eye, Clock, CheckCircle, XCircle, Loader2, Coins, Users, Pencil, RotateCw, FlaskConical } from "lucide-react";
+import { Send, Play, Pause, Archive, ArchiveRestore, Eye, Clock, CheckCircle, XCircle, Loader2, Coins, Users, Pencil, RotateCw, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -14,6 +14,7 @@ const statusLabels: Record<string, { label: string; color: string; icon: React.E
   paused: { label: "Pausada", color: "bg-orange-500/10 text-orange-600 border-orange-200", icon: Pause },
   completed: { label: "Concluída", color: "bg-primary/10 text-primary border-primary/20", icon: CheckCircle },
   cancelled: { label: "Cancelada", color: "bg-destructive/10 text-destructive border-destructive/20", icon: XCircle },
+  archived: { label: "Arquivada", color: "bg-muted text-muted-foreground", icon: Archive },
 };
 
 interface CampaignCardProps {
@@ -21,13 +22,15 @@ interface CampaignCardProps {
   onStart: (id: string) => void;
   onPause: (id: string) => void;
   onView: (campaign: Campaign) => void;
+  /** Arquivar (não apaga: contatos e resultados ficam guardados). */
   onDelete: (id: string) => void;
+  onUnarchive?: (campaign: Campaign) => void;
   onEdit?: (campaign: Campaign) => void;
   onRetryFailed?: (id: string) => void;
   onCreateABTest?: (campaign: Campaign) => void;
 }
 
-export function CampaignCard({ campaign, onStart, onPause, onView, onDelete, onEdit, onRetryFailed, onCreateABTest }: CampaignCardProps) {
+export function CampaignCard({ campaign, onStart, onPause, onView, onDelete, onUnarchive, onEdit, onRetryFailed, onCreateABTest }: CampaignCardProps) {
   const st = statusLabels[campaign.status] || statusLabels.draft;
   const Icon = st.icon;
   const progress = campaign.total_contacts > 0
@@ -128,9 +131,15 @@ export function CampaignCard({ campaign, onStart, onPause, onView, onDelete, onE
           <Button size="sm" variant="ghost" onClick={() => onView(campaign)}>
             <Eye className="h-4 w-4" />
           </Button>
-          {campaign.status !== "processing" && (
-            <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => onDelete(campaign.id)}>
-              <Trash2 className="h-4 w-4" />
+          {campaign.status === "archived" ? (
+            onUnarchive && (
+              <Button size="sm" variant="ghost" title="Desarquivar" aria-label="Desarquivar" onClick={() => onUnarchive(campaign)}>
+                <ArchiveRestore className="h-4 w-4" />
+              </Button>
+            )
+          ) : campaign.status !== "processing" && (
+            <Button size="sm" variant="ghost" title="Arquivar" aria-label="Arquivar" onClick={() => onDelete(campaign.id)}>
+              <Archive className="h-4 w-4" />
             </Button>
           )}
         </div>
