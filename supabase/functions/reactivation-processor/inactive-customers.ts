@@ -1,5 +1,6 @@
 import { fetchAllRows, type InactiveCustomer } from "./helpers.ts";
 import { customerKey } from "./state.ts";
+import { isSaleStatus } from "../_shared/order-status.ts";
 
 /**
  * Clientes cujo último pedido (depois da ativação da regra) é mais antigo que o corte.
@@ -20,14 +21,15 @@ export async function findInactiveCustomers(
     // LI orders don't have customer_name/phone/email columns directly.
     // Customer data is inside raw_json->'cliente', or we join with li_customers.
     // Strategy: fetch orders with raw_json->cliente fields via li_customers join by customer_id.
-    const orders = await fetchAllRows(
+    // só pedido que virou venda conta como compra (tentativa cancelada/não paga não é cliente nem adia a contagem de inatividade)
+    const orders = (await fetchAllRows(
       supabase
         .from('li_orders')
-        .select('customer_id, created_at_remote, raw_json')
+        .select('customer_id, created_at_remote, raw_json, status_name')
         .eq('integration_id', integrationId)
         .gte('created_at_remote', activatedAt)
         .order('created_at_remote', { ascending: false })
-    );
+    )).filter((o) => isSaleStatus(o.status_name as string | null));
 
     if (orders.length > 0) {
       // Extract unique customer_ids to batch-fetch customer details
@@ -115,14 +117,14 @@ export async function findInactiveCustomers(
       }
     }
   } else if (storeType === 'bling') {
-    const orders = await fetchAllRows(
+    const orders = (await fetchAllRows(
       supabase
         .from('bling_orders')
-        .select('cliente_nome, cliente_telefone, cliente_email, data_criacao')
+        .select('cliente_nome, cliente_telefone, cliente_email, data_criacao, situacao_nome')
         .eq('integration_id', integrationId)
         .gte('data_criacao', activatedAt)
         .order('data_criacao', { ascending: false })
-    );
+    )).filter((o) => !/cancel|devolvid|estorn/i.test(String(o.situacao_nome ?? '')));
 
     if (orders.length > 0) {
       const customerMap = new Map<string, { name: string; phone: string | null; email: string | null; lastOrder: string }>();

@@ -62,6 +62,16 @@ async function claim(supabase: Supabase, ctx: Ctx, config: Config, rule: Rule, c
   return (data as { id: string }).id;
 }
 
+/** Etiqueta do Melhor Envio diz que a entrega foi há mais de STALE_DELIVERY_HOURS? */
+const STALE_DELIVERY_HOURS = 48;
+async function deliveredLongAgo(supabase: Supabase, orderRowId: string | null | undefined): Promise<boolean> {
+  if (!orderRowId) return false;
+  const { data } = await supabase.from("me_shipments").select("delivered_at").eq("li_order_id", orderRowId).eq("status", "delivered")
+    .not("delivered_at", "is", null).order("delivered_at", { ascending: false }).limit(1).maybeSingle();
+  const at = (data as { delivered_at?: string } | null)?.delivered_at;
+  return !!at && Date.now() - Date.parse(at) > STALE_DELIVERY_HOURS * 3_600_000;
+}
+
 async function queueChannel(supabase: Supabase, ctx: Ctx, config: Config, rule: Rule, channel: "whatsapp" | "email", kind: Kind): Promise<void> {
   const isWa = channel === "whatsapp";
   const followup = kind === "followup";
@@ -77,6 +87,11 @@ async function queueChannel(supabase: Supabase, ctx: Ctx, config: Config, rule: 
   const recipient = isWa ? ctx.phone : ctx.email;
   if (!recipient) {
     if (!followup) await claim(supabase, ctx, config, rule, channel, kind, text, "cancelled", isWa ? "Cliente sem telefone válido" : "Cliente sem e-mail válido");
+    return;
+  }
+  // "Entregue" muito depois da entrega real (Melhor Envio parado e religado, sincronização atrasada): aviso atrasado não sai
+  if (!followup && /entregue/i.test(ctx.vars.status) && await deliveredLongAgo(supabase, ctx.orderRowId)) {
+    await claim(supabase, ctx, config, rule, channel, kind, text, "cancelled", `Entrega registrada há mais de ${STALE_DELIVERY_HOURS / 24} dias: aviso atrasado não enviado`);
     return;
   }
   const decision = await canContact(supabase, ctx.tenantId, isWa ? { phone: recipient } : { email: recipient }, "order_status");

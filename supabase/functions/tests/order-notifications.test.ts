@@ -23,6 +23,7 @@ function fakeDb(seed: Record<string, Row[]>, opts: FakeOpts = {}) {
     eq(k: string, v: unknown) { this.filters.push((r) => r[k] === v); return this; }
     not(k: string, _o: string, _v: unknown) { this.filters.push((r) => r[k] != null); return this; }
     limit(n: number) { this.lim = n; return this; }
+    order(_k: string, _o?: unknown) { return this; }
     private run(): { data: Row[] | Row | null; error: { code?: string; message: string } | null } {
       const rows = tables[this.table];
       if (this.op === "insert") {
@@ -305,4 +306,22 @@ Deno.test("forma de envio e de pagamento: lê da API e do raw_json; vazio vira �
   const base = { firstName: "Ana", name: "Ana", orderNumber: "1", status: "x", total: "R$ 1", products: "", tracking: null };
   assertEquals(renderTemplate("{{forma_envio}} / {{forma_pagamento}}", { ...base, shipping: "Retirar pessoalmente", payment: "Pix" }), "Retirar pessoalmente / Pix");
   assertEquals(renderTemplate("{{forma_envio}}", base), "—");
+});
+
+Deno.test("Entregue com etiqueta entregue há mais de 2 dias: aviso atrasado não sai (fica cancelado)", async () => {
+  const seed = baseSeed({ me_shipments: [{ li_order_id: "o1", status: "delivered", delivered_at: new Date(Date.now() - 5 * 86_400_000).toISOString(), tracking_code: "ME1" }] });
+  (seed.order_notification_status_rules[0] as Row).status_name = "Pedido Entregue";
+  const db = fakeDb(seed);
+  await run(db, dbOrder(), "Pedido Entregue");
+  assertEquals(db.tables.message_queue.length, 0);
+  assertEquals(db.tables.order_notification_executions[0].status, "cancelled");
+  assertStringIncludes(String(db.tables.order_notification_executions[0].error_message), "atrasado");
+});
+
+Deno.test("Entregue com etiqueta entregue hoje: aviso sai", async () => {
+  const seed = baseSeed({ me_shipments: [{ li_order_id: "o1", status: "delivered", delivered_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), tracking_code: "ME1" }] });
+  (seed.order_notification_status_rules[0] as Row).status_name = "Pedido Entregue";
+  const db = fakeDb(seed);
+  await run(db, dbOrder(), "Pedido Entregue");
+  assertEquals(db.tables.message_queue.length, 1);
 });
