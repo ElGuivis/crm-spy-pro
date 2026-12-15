@@ -32,3 +32,17 @@ Deno.test("Evolution respondeu 400 Connection Closed: recusou, nao e ambiguo (re
   assertEquals(isAmbiguousSendError("Error: Connection Closed"), true);
   assertEquals(isAmbiguousSendError('HTTP 504: upstream timed out'), true);
 });
+
+import { isInstanceDown } from "../_shared/outbound-errors.ts";
+
+Deno.test("numero da loja caido (Evolution respondeu Connection Closed com 500 ou 400): espera, nao e ambiguo", () => {
+  const e500 = 'HTTP 500: {"status":500,"error":"Internal Server Error","response":{"message":"Connection Closed"}}';
+  const e400 = 'HTTP 400: {"status":400,"error":"Bad Request","response":{"message":["Error: Connection Closed"]}}';
+  for (const m of [e500, e400, 'Evolution API error: {"status":500,"response":{"message":"Connection Closed"}}']) {
+    assertEquals(isInstanceDown(m), true);
+    assertEquals(isAmbiguousSendError(m), false);
+  }
+  // sem resposta do provedor nao e numero caido
+  assertEquals(isInstanceDown("Error: Connection Closed"), false);
+  assertEquals(isInstanceDown('HTTP 500: {"status":500}'), false);
+});

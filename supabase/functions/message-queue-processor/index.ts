@@ -4,7 +4,7 @@ import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { readSmtpPassword } from "../_shared/credential-helpers.ts";
 import { sendEmail as sharedSendEmail, getEmailConfig } from "../_shared/email-sender.ts";
 import { unsubscribeFor, withHtmlFooter, type SystemEmailKind } from "../_shared/email-unsubscribe-link.ts";
-import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
+import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { applyTracking, lookupTracking, normStatus } from "../_shared/order-notification-render.ts";
 import { nextWindowOpen } from "../_shared/send-window.ts";
 import { customerRepliedSince, isNotConcludedStatus, NOT_CONCLUDED_GRACE_MIN, notConcludedVerdict } from "./superseded.ts";
@@ -28,6 +28,11 @@ const FALLBACK_PUBLISHABLE_JWT =
 const RETRY_DELAYS = [1, 5, 30];
 // Rastreio ainda inexistente na hora do envio: espera 30 min por vez, até 6 vezes (3 h), e então sai com texto neutro.
 const TRACKING_WAIT_MIN = 30;
+// Número da loja caído/desconectado: a mensagem espera ele voltar (confere a cada 10 min, sem gastar tentativa) por até 72 h.
+// As travas da hora do envio (pedido substituído, entrega antiga, janela de horário) continuam valendo quando ele voltar.
+const INSTANCE_DOWN_RECHECK_MIN = 10;
+const INSTANCE_DOWN_MAX_HOURS = 72;
+const INSTANCE_DOWN_NOTE = 'Número da loja desconectado do WhatsApp: aguardando reconectar (não gasta tentativa)';
 const TRACKING_MAX_WAITS = 6;
 
 type Supa = Parameters<typeof lookupTracking>[0];
@@ -88,6 +93,16 @@ Deno.serve(async (req) => {
 
     log.info(`[MESSAGE-QUEUE-PROCESSOR] Found ${messages.length} messages`);
     let sent = 0, failed = 0, retrying = 0;
+
+    const downIntegrations = new Set<string>(); // números que responderam "sessão fechada" nesta rodada: não insiste
+    const holdForReconnect = async (m: { id: string; created_at?: string | null }): Promise<boolean> => {
+      const ageH = m.created_at ? (Date.now() - Date.parse(m.created_at)) / 3_600_000 : 0;
+      if (ageH > INSTANCE_DOWN_MAX_HOURS) return false;
+      await supabase.from('message_queue').update({
+        status: 'pending', next_retry_at: new Date(Date.now() + INSTANCE_DOWN_RECHECK_MIN * 60_000).toISOString(), last_error: INSTANCE_DOWN_NOTE,
+      }).eq('id', m.id);
+      return true;
+    };
 
     for (const msg of messages) {
       // Mark as processing
@@ -158,6 +173,27 @@ Deno.serve(async (req) => {
           && await customerRepliedSince(sb as never, msg.tenant_id, msg.recipient, msg.created_at)) why = 'Cliente respondeu depois do primeiro aviso';
         if (why) {
           log.info(`[MESSAGE-QUEUE-PROCESSOR] ⏭️ Message ${msg.id} CANCELLED - ${why}`);
+          await supabase.from('message_queue').update({ status: 'cancelled', last_error: why }).eq('id', msg.id);
+          await setExecution(sb, msg.metadata, msg.channel, { status: 'cancelled', error_message: why });
+          failed++;
+          continue;
+        }
+      }
+
+      // Lembrete só depois que o primeiro aviso saiu: se o primeiro ainda espera (ex.: número da loja caído), o lembrete espera junto;
+      // se o primeiro não saiu (falhou/cancelado), o lembrete não faz sentido. Sem isso os dois sairiam juntos quando o número voltasse.
+      if (msg.reference_type === 'order_notification' && msg.metadata?.kind === 'followup' && msg.reference_id) {
+        const { data: first } = await supabase.from('message_queue').select('status')
+          .eq('reference_type', 'order_notification').eq('reference_id', msg.reference_id).eq('channel', msg.channel)
+          .eq('metadata->>kind', 'primary').eq('metadata->>expected_status', String(msg.metadata?.expected_status ?? ''))
+          .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        const firstStatus = (first as { status?: string } | null)?.status;
+        if (firstStatus === 'pending' || firstStatus === 'processing') {
+          await supabase.from('message_queue').update({ status: 'pending', next_retry_at: new Date(Date.now() + 30 * 60_000).toISOString(), last_error: 'Aguardando o primeiro aviso sair' }).eq('id', msg.id);
+          continue;
+        }
+        if (firstStatus && firstStatus !== 'sent') {
+          const why = 'O primeiro aviso não saiu: lembrete cancelado';
           await supabase.from('message_queue').update({ status: 'cancelled', last_error: why }).eq('id', msg.id);
           await setExecution(sb, msg.metadata, msg.channel, { status: 'cancelled', error_message: why });
           failed++;
@@ -244,6 +280,9 @@ Deno.serve(async (req) => {
         failed++;
         continue;
       }
+
+      if (msg.channel === 'whatsapp' && msg.whatsapp_integration_id && downIntegrations.has(msg.whatsapp_integration_id)
+        && await holdForReconnect(msg)) { retrying++; continue; }
 
       let result: { success: boolean; error?: string } = { success: false, error: 'Unknown channel' };
 
@@ -333,6 +372,15 @@ Deno.serve(async (req) => {
         sent++;
         log.info(`[MESSAGE-QUEUE-PROCESSOR] ✅ Message ${msg.id} sent`);
       } else {
+        // Número da loja caído: espera reconectar em vez de gastar as 3 tentativas em minutos
+        if (msg.channel === 'whatsapp' && (isInstanceDown(result.error ?? '') || result.error === 'WhatsApp integration not found or disconnected')) {
+          if (msg.whatsapp_integration_id) downIntegrations.add(msg.whatsapp_integration_id);
+          if (await holdForReconnect(msg)) {
+            retrying++;
+            log.info(`[MESSAGE-QUEUE-PROCESSOR] ⏸️ Message ${msg.id} aguardando o número reconectar: ${result.error}`);
+            continue;
+          }
+        }
         // Failed - check if we should retry
         const newRetryCount = msg.retry_count + 1;
         // Numero sem WhatsApp nao melhora repetindo; tempo esgotado pode ter saido (repetir duplicaria): em ambos nao repete.
