@@ -10,12 +10,17 @@ import { closeEmailSessions, sendEmailStep } from "./email-step.ts";
 import { hasWhatsApp, loadWhatsAppInstance, sendWhatsAppStep } from "./whatsapp-step.ts";
 import { issueStepCoupon, NO_COUPON } from "./coupon-step.ts";
 import { canContact, recordTouches, REASON_TEXT, type TouchPurpose } from "../_shared/contact-policy.ts";
+import { phoneForms } from "./person.ts";
 import {
   MAX_EMAILS_PER_RUN, MAX_WHATSAPP_PER_RUN, timeLeft,
   type Candidate, type Channel, type Ctx, type Flow, type Kind, type SendOutcome, type Supabase,
 } from "./types.ts";
 
 const BUDGET_MS = 85_000;
+/** Abandono gravado nos últimos segundos antes da conferência de compra fica para a próxima rodada (commit da captura em andamento). */
+const CAPTURE_MARGIN_MS = 10_000;
+/** Mesma pessoa com outro abandono: no máximo 1 mensagem de recuperação neste intervalo. */
+const OTHER_ABANDON_GAP_MS = 20 * 3_600_000;
 const SUPPRESSION_REASONS = ["unsubscribed", "bounced", "complained", "invalid", "blocked"];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,9 +42,7 @@ Deno.serve(async (req) => {
     const supabase = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     ctx = { supabase, supabaseUrl, log, deadline: Date.now() + BUDGET_MS, sent: { email: 0, whatsapp: 0 }, campaigns: new Map(), email: new Map() };
 
-    // quem comprou sai do fluxo antes de qualquer envio: depois do abandono (recuperado) ou nos N dias antes dele
-    // (abandonment_flows.skip_recent_buyer_days; a loja grava o abandono com a hora da última atividade, que pode vir depois do pedido)
-    await supabase.rpc("refresh_abandonment_recovery");
+    // "quem comprou sai do fluxo" (refresh_abandonment_recovery) roda em cada fluxo, logo antes de buscar os candidatos (processFlow)
     const { data: flows, error } = await supabase.from("abandonment_flows").select("*").eq("enabled", true);
     if (error) throw error;
 
@@ -70,27 +73,41 @@ async function suppressedSet(supabase: Supabase, tenantId: string, emails: strin
   return out;
 }
 
-/**
- * Já falamos com esta pessoa há pouco (mesmo fluxo; navegação também respeita carrinho/pedido, que têm mais intenção)?
- * Reconhece a pessoa pelo e-mail OU pelo telefone (variações de formato do telefone: com/sem 55).
- */
-async function recentlyContacted(supabase: Supabase, flow: Flow, cand: Candidate): Promise<boolean> {
-  if (flow.cooldown_days <= 0) return false;
+/** Outros abandonos da mesma pessoa (e-mail OU telefone em qualquer formato), de qualquer tipo. */
+async function samePersonAbandons(supabase: Supabase, flow: Flow, cand: Candidate): Promise<{ id: string; kind: Kind }[]> {
   const conds: string[] = [];
   if (cand.recipient_email) conds.push(`recipient_email.eq.${JSON.stringify(cand.recipient_email)}`);
-  const digits = (cand.recipient_phone ?? "").replace(/\D/g, "").replace(/^0/, "");
-  if (digits.length >= 10) {
-    const local = digits.startsWith("55") && digits.length >= 12 ? digits.slice(2) : digits;
-    for (const v of new Set([cand.recipient_phone!, local, `55${local}`])) conds.push(`recipient_phone.eq.${JSON.stringify(v)}`);
+  for (const v of phoneForms(cand.recipient_phone)) conds.push(`recipient_phone.eq.${JSON.stringify(v)}`);
+  if (!conds.length) return [];
+  const { data } = await supabase.from("li_abandonment_campaigns").select("id, kind").eq("tenant_id", flow.tenant_id).or(conds.join(",")).neq("id", cand.id).limit(50);
+  return (data ?? []) as { id: string; kind: Kind }[];
+}
+
+/** Hora da última mensagem de recuperação enviada entre estes abandonos (ou null). */
+async function lastSentAt(supabase: Supabase, ids: string[]): Promise<number | null> {
+  if (!ids.length) return null;
+  const { data } = await supabase.from("abandonment_flow_sends").select("sent_at").in("abandonment_id", ids).eq("status", "sent")
+    .not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(1).maybeSingle();
+  return data?.sent_at ? Date.parse(data.sent_at as string) : null;
+}
+
+/**
+ * Mesma pessoa em outro abandono: "exclude" = sai do fluxo (carência do fluxo; navegação sai quando carrinho/pedido já falou com ela),
+ * "defer" = espera (outro carrinho/pedido mandou mensagem há menos de 20 h), null = pode enviar.
+ */
+async function personConflict(supabase: Supabase, flow: Flow, cand: Candidate, firstStep: boolean): Promise<"exclude" | "defer" | null> {
+  const others = await samePersonAbandons(supabase, flow, cand);
+  if (!others.length) return null;
+  const now = Date.now();
+  const ofKinds = (kinds: Kind[]) => others.filter((o) => kinds.includes(o.kind)).map((o) => o.id);
+  // carência: antes da 1ª etapa; na navegação vale em toda etapa (carrinho/pedido têm mais intenção e assumem a conversa)
+  if (flow.cooldown_days > 0 && (firstStep || flow.kind === "browse")) {
+    const last = await lastSentAt(supabase, ofKinds(flow.kind === "browse" ? ["browse", "cart", "order"] : [flow.kind]));
+    if (last != null && now - last < flow.cooldown_days * 86_400_000) return "exclude";
   }
-  if (!conds.length) return false;
-  const kinds: Kind[] = flow.kind === "browse" ? ["browse", "cart", "order"] : [flow.kind];
-  const { data: others } = await supabase.from("li_abandonment_campaigns").select("id").eq("tenant_id", flow.tenant_id).or(conds.join(",")).in("kind", kinds).neq("id", cand.id).limit(50);
-  const ids = (others ?? []).map((o) => o.id as string);
-  if (!ids.length) return false;
-  const since = new Date(Date.now() - flow.cooldown_days * 86_400_000).toISOString();
-  const { count } = await supabase.from("abandonment_flow_sends").select("id", { count: "exact", head: true }).in("abandonment_id", ids).eq("status", "sent").gte("sent_at", since);
-  return (count ?? 0) > 0;
+  // no máximo 1 mensagem de recuperação a cada 20 h por pessoa (navegação cede a tudo; carrinho/pedido não esperam a navegação)
+  const last = await lastSentAt(supabase, ofKinds(flow.kind === "browse" ? ["browse", "cart", "order", "welcome"] : ["cart", "order"]));
+  return last != null && now - last < OTHER_ABANDON_GAP_MS ? "defer" : null;
 }
 
 async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown>> {
@@ -108,10 +125,18 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
   // reservas que ficaram penduradas (queda no meio do envio) viram falha: nunca reenviamos algo que pode ter saído
   await supabase.from("abandonment_flow_sends").update({ status: "failed", reason: "interrompido durante o envio" }).eq("tenant_id", flow.tenant_id).eq("status", "sending").lt("created_at", new Date(Date.now() - 15 * 60_000).toISOString());
 
+  // quem comprou sai do fluxo antes de qualquer envio (recuperado depois do abandono ou comprou nos N dias antes).
+  // A conferência roda AQUI, logo antes de buscar os candidatos, e só entram abandonos gravados antes dela: a captura grava o carrinho
+  // e a 1ª etapa (60 min, igual à regra da loja) saía segundos depois, antes de alguém conferir se a pessoa já tinha comprado.
+  const checkedAt = Date.now();
+  const { error: refreshErr } = await supabase.rpc("refresh_abandonment_recovery");
+  if (refreshErr) return { ...stats, note: `conferência de compra falhou: ${refreshErr.message}` };
+  const capturedBefore = new Date(checkedAt - CAPTURE_MARGIN_MS).toISOString();
+
   const since = new Date(Math.max(flow.enabled_at ? Date.parse(flow.enabled_at) : Date.now(), Date.now() - flow.max_event_age_hours * 3_600_000)).toISOString();
   let query = supabase.from("li_abandonment_campaigns")
     .select("id, tenant_id, integration_id, kind, automation_id, value, items, recipient_email, recipient_name, recipient_phone, event_at, native_optout_at, released_at")
-    .eq("tenant_id", flow.tenant_id).eq("kind", flow.kind).eq("flow_status", "open").is("gone_at", null)
+    .eq("tenant_id", flow.tenant_id).eq("kind", flow.kind).eq("flow_status", "open").is("gone_at", null).lt("captured_at", capturedBefore)
     // corte por data OU liberado à mão na tela (release_abandonment)
     .or(`event_at.gte.${since},released_at.not.is.null`).order("event_at", { ascending: true }).limit(300);
   if (flow.kind !== "browse" && flow.kind !== "welcome" && flow.min_value > 0) query = query.gte("value", flow.min_value);
@@ -156,11 +181,13 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
       if (allDone && rows.length) await supabase.from("li_abandonment_campaigns").update({ flow_status: "done" }).eq("id", cand.id);
       continue;
     }
-    if (rows.length === 0 && await recentlyContacted(supabase, flow, cand)) {
+    const conflict = await personConflict(supabase, flow, cand, rows.length === 0);
+    if (conflict === "exclude") {
       await supabase.from("li_abandonment_campaigns").update({ flow_status: "excluded", excluded_reason: "recent_contact" }).eq("id", cand.id);
       stats.skipped++;
       continue;
     }
+    if (conflict === "defer") { stats.note = "adiado: a pessoa recebeu mensagem de outro abandono há pouco"; continue; }
 
     const pending = stepChannels(step).filter((c) => !done.has(`${step.id}:${c}`));
     const purpose: TouchPurpose = flow.kind === "welcome" ? "welcome" : "recovery";
