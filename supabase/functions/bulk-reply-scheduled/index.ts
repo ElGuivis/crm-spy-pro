@@ -9,6 +9,7 @@ import { sendTextWithTokenCharge } from "../_shared/whatsapp-sender.ts";
 import { renderBulkMessage } from "../_shared/spintax.ts";
 import { replyWindowOpen } from "../_shared/bulk-schedule.ts";
 import { humanPause, planReplyDelay } from "../_shared/bulk-reply-humanize.ts";
+import { canContact } from "../_shared/contact-policy.ts";
 
 const PER_RUN = 3;
 const json = (b: unknown, status = 200) =>
@@ -51,6 +52,13 @@ Deno.serve(async (req) => {
         const instanceName = r.reply_integration_id ? instanceById.get(r.reply_integration_id) : undefined;
         if (!instanceName || !r.reply_phone) {
           await supabase.from("campaign_contacts").update({ reply_status: "failed" }).eq("id", r.contact_id);
+          failed++; continue;
+        }
+        // pediu para sair (SAIR) ou foi bloqueado depois de responder: a resposta agendada não sai
+        const rule = await canContact(supabase, r.tenant_id, { phone: r.reply_phone }, "bulk");
+        if (!rule.ok && rule.permanent) {
+          await supabase.from("campaign_contacts").update({ reply_status: "failed" }).eq("id", r.contact_id);
+          log.info(`📣 Resposta agendada do disparo para ${r.reply_phone} não enviada: ${rule.reason}`);
           failed++; continue;
         }
         if (i > 0) await sleep(20_000 + Math.floor(Math.random() * 25_000));

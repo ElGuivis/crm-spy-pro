@@ -11,6 +11,7 @@ import { renderBulkMessage, pickVariant } from "../_shared/spintax.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import { utmSlug } from "../_shared/email-tracking.ts";
 import { hasWhatsApp, isConnectionError, typingDelayMs, PAUSE_REASONS } from "./evolution-guard.ts";
+import { settleStuckSending } from "./stuck.ts";
 
 const TOKENS_PER_MESSAGE = 2;
 
@@ -102,6 +103,14 @@ serve(async (req) => {
       });
     }
 
+    // Contato preso em "enviando" (chamada anterior caiu no envio): vira falha, nunca volta à fila.
+    const stuck = await settleStuckSending(supabase, campaign_id);
+    if (stuck > 0) {
+      campaign.failed_count = (campaign.failed_count || 0) + stuck;
+      await supabase.from("bulk_campaigns").update({ failed_count: campaign.failed_count }).eq("id", campaign_id);
+      log.warn(`${stuck} contato(s) preso(s) em 'sending' marcados como envio não confirmado (sem reenvio)`);
+    }
+
     // Get pending contacts
     const { data: contacts, error: conErr } = await supabase
       .from("campaign_contacts")
@@ -114,34 +123,6 @@ serve(async (req) => {
     if (conErr) throw conErr;
 
     if (!contacts || contacts.length === 0) {
-      // Also check for stuck "sending" contacts and reset them
-      const { count: stuckCount } = await supabase
-        .from("campaign_contacts")
-        .select("id", { count: "exact", head: true })
-        .eq("campaign_id", campaign_id)
-        .eq("status", "sending");
-
-      if (stuckCount && stuckCount > 0) {
-        log.warn(`🔄 Found ${stuckCount} stuck 'sending' contacts, resetting to 'pending'`);
-        await supabase.from("campaign_contacts")
-          .update({ status: "pending" })
-          .eq("campaign_id", campaign_id)
-          .eq("status", "sending");
-        // Re-invoke self to process them
-        const functionUrl = `${supabaseUrl}/functions/v1/bulk-campaign-processor`;
-        fetch(functionUrl, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${supabaseServiceKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ campaign_id }),
-        }).catch(e => log.error("Background error", { error: String(e) }));
-        return new Response(JSON.stringify({ success: true, message: "Reset stuck contacts, reprocessing" }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-
       // All done
       await supabase.from("bulk_campaigns").update({
         status: "completed",
@@ -383,24 +364,9 @@ serve(async (req) => {
       .eq("campaign_id", campaign_id)
       .eq("status", "pending");
 
-    // Also count stuck "sending" contacts
-    const { count: stuckRemaining } = await supabase
-      .from("campaign_contacts")
-      .select("id", { count: "exact", head: true })
-      .eq("campaign_id", campaign_id)
-      .eq("status", "sending");
-
-    const totalRemaining = (remaining || 0) + (stuckRemaining || 0);
+    const totalRemaining = remaining || 0;
 
     if (totalRemaining > 0) {
-      // Reset any stuck "sending" contacts
-      if (stuckRemaining && stuckRemaining > 0) {
-        await supabase.from("campaign_contacts")
-          .update({ status: "pending" })
-          .eq("campaign_id", campaign_id)
-          .eq("status", "sending");
-      }
-
       if (stoppedByWindow) {
         log.info(`📋 ${totalRemaining} contacts remaining, waiting for sending window to resume`);
         // Release lock so the scheduler can pick it up when the window opens.

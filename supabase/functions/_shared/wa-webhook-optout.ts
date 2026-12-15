@@ -59,6 +59,9 @@ export async function handleOptout(ctx: WaCtx): Promise<Response | null> {
   await supabase.from("message_queue").update({ status: "cancelled", last_error: "Contato pediu para sair (SAIR)" })
     .eq("tenant_id", tenantId).eq("channel", "whatsapp").eq("status", "pending").in("recipient", variants)
     .or("reference_type.is.null,reference_type.neq.order_notification");
+  // resposta automática do disparo agendada para quando a janela abrir também não sai mais
+  await supabase.from("campaign_contacts").update({ reply_status: "failed" })
+    .eq("tenant_id", tenantId).eq("reply_status", "scheduled").in("reply_phone", variants);
 
   const sent = await sendTextWithTokenCharge(whatsAppConfig, phone, OPTOUT_REPLY, supabase, tenantId, "receptionist", "Descadastro: confirmação de SAIR", conversation.id);
   await supabase.from("messages").insert({

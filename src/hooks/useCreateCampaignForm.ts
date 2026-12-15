@@ -6,6 +6,7 @@ import { useTokens } from "@/contexts/TokenContext";
 import { createLogger } from "@/lib/logger";
 import type { ContactRow } from "@/components/bulk-campaigns/types";
 import { resolveSpintax } from "@/lib/spintax";
+import { brPhoneMatchKey } from "@/lib/phone-key";
 import { safetyPayload } from "@/components/bulk-campaigns/create/safetyPayload";
 import { DEFAULT_REPLY_DELAY, replyDelayPayload, type ReplyDelay } from "@/components/bulk-campaigns/create/replyDelay";
 
@@ -108,9 +109,9 @@ export function useCreateCampaignForm({ onCreated, onOpenChange }: Options) {
         }).filter(c => c.phone.length >= 10);
         const seenPhones = new Set<string>();
         const deduplicated = parsed.filter(c => {
-          const normalized = c.phone.replace(/^0+/, "");
-          if (seenPhones.has(normalized)) return false;
-          seenPhones.add(normalized);
+          const key = brPhoneMatchKey(c.phone);
+          if (seenPhones.has(key)) return false;
+          seenPhones.add(key);
           return true;
         });
         const duplicatesRemoved = parsed.length - deduplicated.length;
@@ -151,8 +152,9 @@ export function useCreateCampaignForm({ onCreated, onOpenChange }: Options) {
         const name = snapshot.customer_name || "";
         const phone = (snapshot.customer_phone || "").replace(/\D/g, "");
         const email = snapshot.customer_email || "";
-        if (!phone || phone.length < 10 || seenPhones.has(phone)) continue;
-        seenPhones.add(phone);
+        const key = brPhoneMatchKey(phone);
+        if (!phone || phone.length < 10 || seenPhones.has(key)) continue;
+        seenPhones.add(key);
         parsed.push({ name, phone, variables: { nome: name, primeiro_nome: name.split(/\s+/)[0] || "", email, total_compras: String(snapshot.revenue_total || 0) } });
       }
       setContacts(parsed);
