@@ -50,8 +50,8 @@ export async function updateTracking(
         }
       }
 
-      if (newStatus === "delivered" && !shipment.status?.includes("delivered")) updateData.delivered_at = new Date().toISOString();
-      if (newStatus === "posted" && orderData.posted_date) updateData.posted_at = orderData.posted_date;
+      if (newStatus === "delivered" && !shipment.status?.includes("delivered")) updateData.delivered_at = orderData.delivered_at || new Date().toISOString(); // data real da entrega
+      if (newStatus === "posted" && (orderData.posted_at || orderData.posted_date)) updateData.posted_at = orderData.posted_at || orderData.posted_date;
 
       await supabase.from("me_shipments").update(updateData).eq("id", shipment.id);
 

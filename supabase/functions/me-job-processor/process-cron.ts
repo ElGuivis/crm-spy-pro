@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { meTrackingFetch, trackingEventsFrom } from "../_shared/me-tracking-api.ts";
 import { syncStatusToLojaIntegrada } from "../_shared/li-status-sync.ts";
-import { readMelhorEnvioTokens } from "../_shared/credential-helpers.ts";
+import { ensureFreshMeToken } from "../_shared/me-token.ts";
 import { createLogger } from "../_shared/correlation.ts";
 import { ME_API_URL, ME_USER_AGENT, mapStatus, buildShipmentData, reconcileLojaIntegradaStatus } from "./me-helpers.ts";
 
@@ -60,14 +60,11 @@ export async function processCron(
 
   for (const item of integrationsToProccess) {
     try {
-      const { data: tokenRecord } = await supabase
-        .from("melhor_envio_tokens").select("access_token_encrypted, expires_at").eq("tenant_id", item.tenant_id).single();
-      if (!tokenRecord || new Date(tokenRecord.expires_at) < new Date()) {
-        log.info(`[me-job-processor] Token expired/missing for tenant ${item.tenant_id}`); continue;
-      }
-      const meTokens = await readMelhorEnvioTokens(supabase, tokenRecord);
-      const accessToken = meTokens?.accessToken;
-      if (!accessToken) { log.info(`[me-job-processor] Could not decrypt token for tenant ${item.tenant_id}, skipping`); continue; }
+      // renova o token antes de vencer (antes só pulava o vencido e a integração parou em 10/12/2026 sem ninguém saber)
+      const token = await ensureFreshMeToken(supabase as unknown as Parameters<typeof ensureFreshMeToken>[0], item.tenant_id);
+      if ("error" in token) { log.error(`[me-job-processor] tenant ${item.tenant_id}: ${token.error}`); continue; }
+      if (token.renewed) log.info(`[me-job-processor] token do Melhor Envio renovado (tenant ${item.tenant_id})`);
+      const accessToken = token.accessToken;
 
       // Check new shipments
       let newShipments = 0;
@@ -123,8 +120,8 @@ export async function processCron(
                   if (events.length > 0) { updateData.tracking_events = events; updateData.last_tracking_at = new Date().toISOString(); }
                 }
               }
-              if (newStatus === "delivered" && shipment.status !== "delivered") updateData.delivered_at = orderData.delivered_date || new Date().toISOString();
-              if (newStatus === "posted" && orderData.posted_date) updateData.posted_at = orderData.posted_date;
+              if (newStatus === "delivered" && shipment.status !== "delivered") updateData.delivered_at = orderData.delivered_at || orderData.delivered_date || new Date().toISOString(); // data real da entrega (a API chama delivered_at)
+              if (newStatus === "posted" && (orderData.posted_at || orderData.posted_date)) updateData.posted_at = orderData.posted_at || orderData.posted_date;
               await supabase.from("me_shipments").update(updateData).eq("id", shipment.id);
               if ((newStatus === "delivered" || newStatus === "posted") && newStatus !== shipment.status) {
                 const meStatus = newStatus === "delivered" ? "delivered" : "posted";

@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { requireUserOrInternalAuth } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
-import { readMelhorEnvioTokens } from "../_shared/credential-helpers.ts";
+import { ensureFreshMeToken } from "../_shared/me-token.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { checkNewShipments } from "./check-new.ts";
@@ -37,11 +37,9 @@ serve(async (req) => {
         if (!integrationId) return new Response(JSON.stringify({ success: false, error: "integrationId é obrigatório" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         const { data: integration } = await supabase.from("integrations").select("tenant_id").eq("id", integrationId).single();
         if (!integration) return new Response(JSON.stringify({ success: false, error: "Integração não encontrada" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-        const { data: tokenRecord } = await supabase.from("melhor_envio_tokens").select("id, tenant_id, access_token_encrypted, refresh_token_encrypted, expires_at").eq("tenant_id", integration.tenant_id).single();
-        if (!tokenRecord || new Date(tokenRecord.expires_at) < new Date()) return new Response(JSON.stringify({ success: false, error: "Token expirado ou inexistente" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-        const meTokens = await readMelhorEnvioTokens(supabase, tokenRecord);
-        const accessToken = meTokens?.accessToken;
-        if (!accessToken) return new Response(JSON.stringify({ success: false, error: "Token não pode ser descriptografado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        const token = await ensureFreshMeToken(supabase as unknown as Parameters<typeof ensureFreshMeToken>[0], integration.tenant_id); // renova se estiver para vencer
+        if ("error" in token) return new Response(JSON.stringify({ success: false, error: token.error }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        const accessToken = token.accessToken;
         const { newShipments } = await checkNewShipments(supabase, integrationId, integration.tenant_id, accessToken, log);
         return new Response(JSON.stringify({ success: true, newShipments }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
@@ -50,11 +48,9 @@ serve(async (req) => {
         if (!integrationId) return new Response(JSON.stringify({ success: false, error: "integrationId é obrigatório" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
         const { data: integration } = await supabase.from("integrations").select("tenant_id").eq("id", integrationId).single();
         if (!integration) return new Response(JSON.stringify({ success: false, error: "Integração não encontrada" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-        const { data: tokenRecord } = await supabase.from("melhor_envio_tokens").select("id, tenant_id, access_token_encrypted, refresh_token_encrypted, expires_at").eq("tenant_id", integration.tenant_id).single();
-        if (!tokenRecord || new Date(tokenRecord.expires_at) < new Date()) return new Response(JSON.stringify({ success: false, error: "Token expirado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-        const meTokens = await readMelhorEnvioTokens(supabase, tokenRecord);
-        const accessToken = meTokens?.accessToken;
-        if (!accessToken) return new Response(JSON.stringify({ success: false, error: "Token não pode ser descriptografado" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        const token = await ensureFreshMeToken(supabase as unknown as Parameters<typeof ensureFreshMeToken>[0], integration.tenant_id); // renova se estiver para vencer
+        if ("error" in token) return new Response(JSON.stringify({ success: false, error: token.error }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        const accessToken = token.accessToken;
         const { updated, reconciled } = await updateTracking(supabase, integrationId, integration.tenant_id, accessToken, log);
         return new Response(JSON.stringify({ success: true, updated, reconciled }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
