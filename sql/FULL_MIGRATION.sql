@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict MS0q6Wg00JHIVwMzFFREMytToYcN50oNa42zPad4AuWVsENeGOtuDmHKYwwRdT2
+\restrict 9IO6aE7XHaaqF9r5IDfQ6Zof2lVg2zW6OsjgpsFFrVBKzWhUNnI2H6MlVTWfKSn
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -7519,6 +7519,7 @@ CREATE TABLE public.campaign_contacts (
     reply_phone text,
     reply_conversation_id uuid,
     reply_claimed_at timestamp with time zone,
+    retry_after timestamp with time zone,
     CONSTRAINT campaign_contacts_reply_status_check CHECK ((reply_status = ANY (ARRAY['sending'::text, 'sent'::text, 'failed'::text, 'declined'::text, 'scheduled'::text])))
 );
 
@@ -25747,5 +25748,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict MS0q6Wg00JHIVwMzFFREMytToYcN50oNa42zPad4AuWVsENeGOtuDmHKYwwRdT2
+\unrestrict 9IO6aE7XHaaqF9r5IDfQ6Zof2lVg2zW6OsjgpsFFrVBKzWhUNnI2H6MlVTWfKSn
 

@@ -1982,6 +1982,7 @@ export type Database = {
           reply_integration_id: string | null
           reply_phone: string | null
           reply_status: string | null
+          retry_after: string | null
           sent_at: string | null
           sent_integration_id: string | null
           status: string
@@ -2004,6 +2005,7 @@ export type Database = {
           reply_integration_id?: string | null
           reply_phone?: string | null
           reply_status?: string | null
+          retry_after?: string | null
           sent_at?: string | null
           sent_integration_id?: string | null
           status?: string
@@ -2026,6 +2028,7 @@ export type Database = {
           reply_integration_id?: string | null
           reply_phone?: string | null
           reply_status?: string | null
+          retry_after?: string | null
           sent_at?: string | null
           sent_integration_id?: string | null
           status?: string

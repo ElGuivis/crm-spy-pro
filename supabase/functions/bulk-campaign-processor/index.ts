@@ -5,6 +5,7 @@ import { requireResource } from "../_shared/resource-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { canContact, recordTouches, REASON_TEXT } from "../_shared/contact-policy.ts";
+import { deferUntil, eligibleFilter, secondsUntilNextDeferred } from "./deferred.ts";
 import { secondsUntilNextBrtDay, isWithinSendingWindow } from "./pacing.ts";
 import { pickNumber, speedFactor } from "./numbers.ts";
 import { renderBulkMessage, pickVariant } from "../_shared/spintax.ts";
@@ -114,15 +115,24 @@ serve(async (req) => {
     // Get pending contacts
     const { data: contacts, error: conErr } = await supabase
       .from("campaign_contacts")
-      .select("id, campaign_id, phone, name, variables, status")
+      .select("id, campaign_id, phone, name, variables, status, created_at")
       .eq("campaign_id", campaign_id)
       .eq("status", "pending")
+      .or(eligibleFilter(new Date().toISOString())) // adiados por regra temporária esperam a vez deles
       .order("created_at", { ascending: true })
       .limit(1); // Process 1 contact per invocation to avoid 150s timeout
 
     if (conErr) throw conErr;
 
     if (!contacts || contacts.length === 0) {
+      // Só sobraram contatos adiados (limite diário/prioridade): a campanha espera o primeiro deles, não conclui.
+      const waitSeconds = await secondsUntilNextDeferred(supabase, campaign_id);
+      if (waitSeconds !== null) {
+        await supabase.rpc("release_bulk_campaign_lock", { _campaign_id: campaign_id, _next_send_seconds: waitSeconds });
+        return new Response(JSON.stringify({ success: true, waiting_deferred_seconds: waitSeconds }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       // All done
       await supabase.from("bulk_campaigns").update({
         status: "completed",
@@ -218,6 +228,11 @@ serve(async (req) => {
 
       // regra única de contato (telefone bloqueado, limite diário, prioridade de quem recebeu mensagem automática há pouco)
       const rule = await canContact(supabase, campaign.tenant_id, { phone: contact.phone }, "bulk");
+      const retryAfter = !rule.ok && !rule.permanent ? deferUntil((contact as { created_at?: string }).created_at) : null;
+      if (retryAfter) { // regra temporária (limite diário, prioridade): fica na fila e tenta de novo depois
+        await supabase.from("campaign_contacts").update({ retry_after: retryAfter, error_message: `Aguardando: ${REASON_TEXT[(rule as { reason: string }).reason] ?? "regras de contato"}` }).eq("id", contact.id);
+        continue;
+      }
       if (!rule.ok) {
         await supabase.from("campaign_contacts").update({ status: "failed", error_message: `Pulado pelas regras de contato: ${REASON_TEXT[rule.reason] ?? rule.reason}` }).eq("id", contact.id);
         failedCount++;
@@ -294,6 +309,7 @@ serve(async (req) => {
             sent_at: new Date().toISOString(),
             whatsapp_message_id: whatsappMessageId,
             sent_integration_id: pick.number.id,
+            error_message: null, // limpa o "Aguardando" de quando foi adiado
           }).eq("id", contact.id);
 
           // Deduct tokens
