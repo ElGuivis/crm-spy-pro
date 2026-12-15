@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict JsGwJBR8y9C4iUVFU0VwQlC0d3ztNGvxYQ3shVwUGjoMJr8fcFxRCkqF1JmsWT5
+\restrict jK1ODinbazPQ7Kqsi5M0CCoxPVSTZcd5UEWSJhyz3ROn4IMdgH3oJQDBhZoUpDc
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -354,6 +354,21 @@ CREATE FUNCTION public.br_phone_key(p text) RETURNS text
   SELECT CASE WHEN d ~ '^55[0-9]{2}[6-9][0-9]{7}$' THEN substr(d, 1, 4) || '9' || substr(d, 5) ELSE d END
   FROM (SELECT regexp_replace(coalesce(p, ''), '\D', '', 'g') AS d) x
 $_$;
+
+
+--
+-- Name: br_phone_loose_key(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.br_phone_loose_key(p text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+  SELECT CASE WHEN pg_catalog.length(d) BETWEEN 10 AND 11 THEN pg_catalog.left(d, 2) || pg_catalog.right(d, 8) END
+  FROM (
+    SELECT CASE WHEN pg_catalog.length(x) >= 12 AND x LIKE '55%' THEN pg_catalog.substr(x, 3) ELSE x END AS d
+    FROM (SELECT pg_catalog.regexp_replace(pg_catalog.regexp_replace(COALESCE(p, ''), '\D', '', 'g'), '^0+', '') AS x) a
+  ) b
+$$;
 
 
 --
@@ -2146,14 +2161,24 @@ BEGIN
     WHERE EXISTS (SELECT 1 FROM public.contact_blocks b WHERE b.tenant_id = p_tenant_id AND public.br_phone_key(b.phone_e164) = public.br_phone_key(ph)
                     AND NOT (p_purpose = 'order_status' AND b.source = 'optout'))
   UNION ALL
-  SELECT k, 'daily_cap'::text FROM unnest(v_emails || v_phones) k
+  SELECT k, 'daily_cap'::text FROM unnest(v_emails) k
     WHERE v_enabled AND NOT v_exempt
-      AND (SELECT count(*) FROM public.customer_touches t WHERE t.tenant_id = p_tenant_id AND t.sent_at >= now() - interval '24 hours' AND (t.email = k OR t.phone = k)) >= v_cap
+      AND (SELECT count(*) FROM public.customer_touches t WHERE t.tenant_id = p_tenant_id AND t.sent_at >= now() - interval '24 hours' AND t.email = k) >= v_cap
   UNION ALL
-  SELECT k, 'priority_gap'::text FROM unnest(v_emails || v_phones) k
+  SELECT k, 'daily_cap'::text FROM unnest(v_phones) k
+    WHERE v_enabled AND NOT v_exempt
+      AND (SELECT count(*) FROM public.customer_touches t WHERE t.tenant_id = p_tenant_id AND t.sent_at >= now() - interval '24 hours'
+             AND t.phone IS NOT NULL AND public.br_phone_key(t.phone) = public.br_phone_key(k)) >= v_cap
+  UNION ALL
+  SELECT k, 'priority_gap'::text FROM unnest(v_emails) k
     WHERE v_enabled AND v_broadcast AND v_gap > 0
       AND EXISTS (SELECT 1 FROM public.customer_touches t WHERE t.tenant_id = p_tenant_id AND t.sent_at >= now() - make_interval(hours => v_gap)
-                    AND t.purpose NOT IN ('campaign', 'bulk') AND (t.email = k OR t.phone = k));
+                    AND t.purpose NOT IN ('campaign', 'bulk') AND t.email = k)
+  UNION ALL
+  SELECT k, 'priority_gap'::text FROM unnest(v_phones) k
+    WHERE v_enabled AND v_broadcast AND v_gap > 0
+      AND EXISTS (SELECT 1 FROM public.customer_touches t WHERE t.tenant_id = p_tenant_id AND t.sent_at >= now() - make_interval(hours => v_gap)
+                    AND t.purpose NOT IN ('campaign', 'bulk') AND t.phone IS NOT NULL AND public.br_phone_key(t.phone) = public.br_phone_key(k));
 END;
 $$;
 
@@ -5183,11 +5208,33 @@ CREATE FUNCTION public.refresh_abandonment_recovery() RETURNS integer
     AS $$
 DECLARE v_count integer := 0;
 BEGIN
-  -- 1) comprou DEPOIS do abandono (até 7 dias): recuperado
-  WITH hit AS (
-    SELECT a.id AS a_id, a.tenant_id, o.id AS order_id, o.order_number, o.created_at_remote AS ordered_at,
+  -- 0) "recuperado" por pedido que depois foi cancelado/devolvido: desfaz e tira a conversão
+  WITH undone AS (
+    UPDATE public.li_abandonment_campaigns a
+    SET flow_status = 'done', recovered_at = NULL, recovered_order_id = NULL, recovered_total = NULL, recovered_via = NULL
+    FROM public.li_orders o
+    WHERE a.flow_status = 'recovered' AND o.id = a.recovered_order_id
+      AND COALESCE(o.status_id, 0) IN (7, 8, 16, 1020)
+    RETURNING a.tenant_id, o.id AS order_id
+  )
+  DELETE FROM public.email_campaign_conversions c
+  USING undone u
+  WHERE c.tenant_id = u.tenant_id AND c.platform = 'loja_integrada' AND c.order_id = u.order_id AND c.attribution_type = 'recovery';
+
+  -- 1) comprou DEPOIS do abandono (até 7 dias): recuperado.
+  --    Os pedidos do período são lidos UMA vez (o JSON do pedido é grande) e só depois comparados com cada abandono.
+  WITH ord AS MATERIALIZED (
+    SELECT o.id, o.tenant_id, o.order_number, o.created_at_remote,
            lower(btrim(o.raw_json->'cliente'->>'email')) AS email,
-           COALESCE(public.try_numeric(o.totals_json->>'total'), 0) AS total,
+           o.raw_json->'cliente'->>'id' AS client_id,
+           public.br_phone_loose_key(o.raw_json->'cliente'->>'telefone_celular') AS k1,
+           public.br_phone_loose_key(o.raw_json->'cliente'->>'telefone_principal') AS k2,
+           COALESCE(public.try_numeric(o.totals_json->>'total'), 0) AS total
+    FROM public.li_orders o
+    WHERE o.created_at_remote >= now() - interval '30 days'
+      AND COALESCE(o.status_id, 0) NOT IN (7, 8, 16, 1020)
+  ), hit AS (
+    SELECT a.id AS a_id, a.tenant_id, o.id AS order_id, o.order_number, o.created_at_remote AS ordered_at, o.email, o.total,
            (SELECT s.flow_campaign_id FROM public.abandonment_flow_sends s
              WHERE s.abandonment_id = a.id AND s.channel = 'email' AND s.status = 'sent' AND s.sent_at <= o.created_at_remote
              ORDER BY s.sent_at DESC LIMIT 1) AS flow_campaign_id,
@@ -5196,17 +5243,14 @@ BEGIN
     FROM public.li_abandonment_campaigns a
     CROSS JOIN LATERAL (
       SELECT o.*
-      FROM public.li_orders o
+      FROM ord o
       WHERE o.tenant_id = a.tenant_id
         AND o.created_at_remote >= a.event_at
         AND o.created_at_remote <= a.event_at + interval '7 days'
-        AND COALESCE(o.status_id, 0) NOT IN (7, 8, 16, 1020)
         AND (
-             (a.recipient_email IS NOT NULL AND lower(btrim(o.raw_json->'cliente'->>'email')) = lower(btrim(a.recipient_email)))
-          OR (a.client_id IS NOT NULL AND o.raw_json->'cliente'->>'id' = a.client_id::text)
-          OR (a.recipient_phone IS NOT NULL AND public.customer_key(NULL, a.recipient_phone) IN (
-                public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_celular'),
-                public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_principal')))
+             (a.recipient_email IS NOT NULL AND o.email = lower(btrim(a.recipient_email)))
+          OR (a.client_id IS NOT NULL AND o.client_id = a.client_id::text)
+          OR (a.recipient_phone IS NOT NULL AND public.br_phone_loose_key(a.recipient_phone) IN (o.k1, o.k2))
         )
       ORDER BY o.created_at_remote
       LIMIT 1
@@ -5230,8 +5274,22 @@ BEGIN
   )
   SELECT count(*) INTO v_count FROM upd;
 
-  -- 2) JÁ TINHA comprado (N dias antes do abandono) ou comprou pelo Bling: sai do fluxo sem contar como recuperação.
+  -- 2) JÁ TINHA comprado (N dias antes do abandono), tem pedido pago ainda não entregue (até 45 dias antes; volta ao
+  --    site para acompanhar o pedido) ou comprou pelo Bling: sai do fluxo sem contar como recuperação.
   --    Comando separado de propósito: CTEs que alteram dados no mesmo comando não enxergam as mudanças umas das outras.
+  WITH win AS (
+    SELECT GREATEST(45, COALESCE(max(skip_recent_buyer_days), 0)) AS days FROM public.abandonment_flows
+  ), ord AS MATERIALIZED (
+    SELECT o.tenant_id, o.created_at_remote,
+           lower(btrim(o.raw_json->'cliente'->>'email')) AS email,
+           o.raw_json->'cliente'->>'id' AS client_id,
+           public.br_phone_loose_key(o.raw_json->'cliente'->>'telefone_celular') AS k1,
+           public.br_phone_loose_key(o.raw_json->'cliente'->>'telefone_principal') AS k2,
+           (public.li_status_is_sale(o.status_name) AND COALESCE(o.status_name, '') !~* '(entregue|retirado)') AS awaiting_delivery
+    FROM public.li_orders o, win
+    WHERE o.created_at_remote >= now() - interval '30 days' - make_interval(days => win.days)
+      AND COALESCE(o.status_id, 0) NOT IN (7, 8, 16, 1020)
+  )
   UPDATE public.li_abandonment_campaigns a
   SET flow_status = 'excluded', excluded_reason = 'bought'
   FROM public.abandonment_flows f
@@ -5243,29 +5301,35 @@ BEGIN
     AND (a.recipient_email IS NOT NULL OR a.client_id IS NOT NULL OR a.recipient_phone IS NOT NULL)
     AND (
       EXISTS (
-        SELECT 1 FROM public.li_orders o
+        SELECT 1 FROM ord o
         WHERE o.tenant_id = a.tenant_id
           AND o.created_at_remote < a.event_at
-          AND o.created_at_remote >= a.event_at - make_interval(days => f.skip_recent_buyer_days)
-          AND COALESCE(o.status_id, 0) NOT IN (7, 8, 16, 1020)
+          AND o.created_at_remote >= a.event_at - make_interval(days => GREATEST(45, f.skip_recent_buyer_days))
+          AND (o.created_at_remote >= a.event_at - make_interval(days => f.skip_recent_buyer_days) OR o.awaiting_delivery)
           AND (
-               (a.recipient_email IS NOT NULL AND lower(btrim(o.raw_json->'cliente'->>'email')) = lower(btrim(a.recipient_email)))
-            OR (a.client_id IS NOT NULL AND o.raw_json->'cliente'->>'id' = a.client_id::text)
-            OR (a.recipient_phone IS NOT NULL AND public.customer_key(NULL, a.recipient_phone) IN (
-                  public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_celular'),
-                  public.customer_key(NULL, o.raw_json->'cliente'->>'telefone_principal')))
+               (a.recipient_email IS NOT NULL AND o.email = lower(btrim(a.recipient_email)))
+            OR (a.client_id IS NOT NULL AND o.client_id = a.client_id::text)
+            OR (a.recipient_phone IS NOT NULL AND public.br_phone_loose_key(a.recipient_phone) IN (o.k1, o.k2))
           )
       )
       OR EXISTS (
-        -- Bling guarda só a data (00:00): conta o dia do abandono e os N dias anteriores
+        -- Bling guarda só a data (00:00): conta o dia do abandono e os N dias anteriores.
+        -- O pedido do Bling vem sem e-mail/telefone (a API manda só contato.id): busca no cadastro do cliente.
         SELECT 1 FROM public.bling_orders b
+        LEFT JOIN public.bling_customers c
+          ON c.integration_id = b.integration_id AND c.bling_id = b.cliente_id
         WHERE b.tenant_id = a.tenant_id
           AND b.data_criacao > a.event_at - make_interval(days => f.skip_recent_buyer_days + 1)
           AND public.bling_status_is_sale(b.integration_id, b.situacao_id)
           AND NOT public.bling_order_is_li_copy(b.tenant_id, b.numero_loja)
           AND (
-               (a.recipient_email IS NOT NULL AND lower(btrim(b.cliente_email)) = lower(btrim(a.recipient_email)))
-            OR public.br_phone_match_key(a.recipient_phone) = public.br_phone_match_key(b.cliente_telefone)
+               (a.recipient_email IS NOT NULL
+                AND lower(btrim(a.recipient_email)) IN (lower(btrim(b.cliente_email)), lower(btrim(c.email))))
+            OR (a.recipient_phone IS NOT NULL
+                AND public.br_phone_loose_key(a.recipient_phone) IN (
+                      public.br_phone_loose_key(b.cliente_telefone),
+                      public.br_phone_loose_key(c.celular),
+                      public.br_phone_loose_key(c.telefone)))
           )
       )
     );
@@ -8067,7 +8131,7 @@ CREATE TABLE public.customer_touches (
     module_ref text,
     sent_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT customer_touches_channel_check CHECK ((channel = ANY (ARRAY['email'::text, 'whatsapp'::text]))),
-    CONSTRAINT customer_touches_purpose_check CHECK ((purpose = ANY (ARRAY['campaign'::text, 'bulk'::text, 'recovery'::text, 'welcome'::text, 'cashback'::text, 'cashback_reminder'::text, 'birthday'::text, 'reactivation'::text]))),
+    CONSTRAINT customer_touches_purpose_check CHECK ((purpose = ANY (ARRAY['campaign'::text, 'bulk'::text, 'recovery'::text, 'welcome'::text, 'cashback'::text, 'cashback_reminder'::text, 'birthday'::text, 'reactivation'::text, 'order_status'::text]))),
     CONSTRAINT customer_touches_who CHECK (((email IS NOT NULL) OR (phone IS NOT NULL)))
 );
 
@@ -25682,5 +25746,5 @@ ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict JsGwJBR8y9C4iUVFU0VwQlC0d3ztNGvxYQ3shVwUGjoMJr8fcFxRCkqF1JmsWT5
+\unrestrict jK1ODinbazPQ7Kqsi5M0CCoxPVSTZcd5UEWSJhyz3ROn4IMdgH3oJQDBhZoUpDc
 

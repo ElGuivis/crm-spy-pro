@@ -14528,6 +14528,7 @@ export type Database = {
         Returns: boolean
       }
       br_phone_key: { Args: { p: string }; Returns: string }
+      br_phone_loose_key: { Args: { p: string }; Returns: string }
       br_phone_match_key: { Args: { _phone: string }; Returns: string }
       bulk_contact_phone_key: { Args: { p: string }; Returns: string }
       bump_flow_campaign: {
