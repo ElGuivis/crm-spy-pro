@@ -207,7 +207,12 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
         if (ctx.sent.email >= MAX_EMAILS_PER_RUN) continue;
       } else {
         if (!cand.recipient_phone) { await record("whatsapp", "skipped", { reason: "sem telefone" }); stats.skipped++; continue; }
-        if (!instance) { await record("whatsapp", "skipped", { reason: "WhatsApp do fluxo não está conectado" }); stats.skipped++; continue; }
+        if (!instance) {
+          // número do fluxo desconectado (caiu/deslogou): a etapa ESPERA reconectar em vez de ser pulada (15/12/2026 a UseChronic
+          // perdeu etapas assim); o carrinho sai da fila sozinho depois de max_event_age_hours. Sem número escolhido no fluxo = pula.
+          if (flow.whatsapp_integration_id) { stats.note = "aguardando: WhatsApp do fluxo desconectado"; continue; }
+          await record("whatsapp", "skipped", { reason: "WhatsApp do fluxo não está conectado" }); stats.skipped++; continue;
+        }
         if (ctx.sent.whatsapp >= MAX_WHATSAPP_PER_RUN) continue;
       }
       // regra única de contato (supressão, telefone bloqueado, limite diário por pessoa): bloqueio permanente pula o canal; temporário adia a etapa

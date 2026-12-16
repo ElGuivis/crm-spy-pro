@@ -11,7 +11,7 @@ import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { brtParts, brtDateAfter, brtDayStartIso, birthMonthDay, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
-import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
+import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { buildBirthdaySpec, birthdayVars, fillBirthday } from "../_shared/birthday-coupon.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import { NO_WHATSAPP_ERROR, whatsappExists } from "../_shared/whatsapp-exists.ts";
@@ -219,8 +219,10 @@ Deno.serve(async (req) => {
           const k = personKeyOf(e.customer_phone as string | null, e.customer_email as string | null);
           if (e.status === 'failed') {
             const prev = failedToday.get(k) ?? { count: 0, coupon: null };
-            const final = isPermanentRecipientError(String(e.error_message ?? "")) || isAmbiguousSendError(String(e.error_message ?? "")); // número sem WhatsApp ou envio incerto: não repete
-            failedToday.set(k, { count: prev.count + (final ? MAX_FAILED_ATTEMPTS_PER_DAY : 1), coupon: (e.coupon_code as string | null) || prev.coupon });
+            const err = String(e.error_message ?? "");
+            const final = isPermanentRecipientError(err) || isAmbiguousSendError(err); // número sem WhatsApp ou envio incerto: não repete
+            const waited = isInstanceDown(err); // número da LOJA caído: não gasta tentativa (o cupom criado é reaproveitado)
+            failedToday.set(k, { count: prev.count + (final ? MAX_FAILED_ATTEMPTS_PER_DAY : waited ? 0 : 1), coupon: (e.coupon_code as string | null) || prev.coupon });
           } else processedKeys.add(k);
         }
         const lastSentAt = (alreadyProcessed ?? []).reduce<Date | null>((m, e) => { const t = new Date(e.created_at as string); return !m || t > m ? t : m; }, null);
@@ -238,6 +240,13 @@ Deno.serve(async (req) => {
               instanceName,
             };
           }
+        }
+
+        // número da loja desconectado: só WhatsApp = espera reconectar (o aniversário é do dia e sai quando voltar);
+        // com e-mail ligado, o e-mail sai sozinho. Antes cada pessoa gastava as 3 tentativas e o dia se perdia (UseChronic 15/12/2026).
+        if (whatsappConfig && config.whatsapp_integration?.status !== 'connected') {
+          if (!config.email_enabled) { log.info('[BIRTHDAY] WhatsApp da configuração desconectado: aguardando reconectar'); continue; }
+          whatsappConfig = null;
         }
 
         // Get LI API auth for coupon creation (only for LI stores)
@@ -455,6 +464,8 @@ Deno.serve(async (req) => {
                 duration_days: config.coupon_duration_days,
               },
             }).eq('id', execId);
+            // número caiu no meio da rodada (Evolution "Connection Closed"): para aqui; a tentativa não conta e o cupom é reaproveitado
+            if (!sent && errorMsg && isInstanceDown(errorMsg)) { log.info('[BIRTHDAY] número da loja desconectado: aguardando reconectar'); break; }
 
             totalProcessed++;
             if (attempted < quota) await pauseBetweenSends(quota);

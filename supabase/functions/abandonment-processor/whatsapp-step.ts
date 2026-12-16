@@ -4,6 +4,7 @@ import type { IssuedCoupon } from "../_shared/email-coupons.ts";
 import { buildCartVars, type FlowStep } from "../_shared/abandonment-render.ts";
 import type { Candidate, Ctx, Flow, SendOutcome } from "./types.ts";
 import { storeHost, tagStoreLinks } from "../_shared/store-link-utm.ts";
+import { isInstanceDown } from "../_shared/outbound-errors.ts";
 
 const TOKENS_PER_MESSAGE = 2; // mesmo custo do disparo em massa
 // etiqueta dos links da loja que o texto da etapa tiver ({{store_url}}, produto...); o link do carrinho já sai com a sua
@@ -71,7 +72,12 @@ export async function sendWhatsAppStep(ctx: Ctx, flow: Flow, step: FlowStep, can
       method: "POST", headers: { apikey: evolutionKey, "Content-Type": "application/json" },
       body: JSON.stringify({ number, text }), signal: AbortSignal.timeout(25_000),
     });
-    if (!res.ok) return { ok: false, error: `WhatsApp recusou (${res.status}): ${(await res.text()).slice(0, 160)}`, coupon: coupon.code || undefined };
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 160);
+      // número da loja caído (Evolution 500/400 "Connection Closed"): nada saiu; devolve a reserva e espera reconectar (o cupom é reaproveitado)
+      if (isInstanceDown(`HTTP ${res.status} ${body}`)) return { ok: false, error: "Número da loja desconectado do WhatsApp: aguardando reconectar", abort: true };
+      return { ok: false, error: `WhatsApp recusou (${res.status}): ${body}`, coupon: coupon.code || undefined };
+    }
   } catch (e) {
     return { ok: false, error: `Falha ao enviar WhatsApp: ${(e as Error).message}` };
   }
