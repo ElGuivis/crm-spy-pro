@@ -1,10 +1,10 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import {
   AUTOMATION_ID_BY_KIND, extractCartItems, getAutomationConfig, getCampaignDetails, KIND_BY_IDENTIFIER, listAutomations, listCampaigns, normalizeCampaign, optOutAutomation,
   type FlowKind, type LiCampaign,
 } from "../_shared/li-marketing.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 export interface CartItem { product_id: number | null; quantity: number; name: string | null; variant?: string | null; price: number | null; image: string | null; url: string | null }
 

@@ -3,13 +3,13 @@
  * Separadas do index.ts, que só valida a chamada e despacha. `log` e `corsHeaders` são por
  * requisição, então chegam em `ctx` (antes eram nomes soltos e davam ReferenceError).
  */
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { encryptSecret } from "../_shared/secret-crypto.ts";
 import { readBlingTokens } from "../_shared/credential-helpers.ts";
 import { PRIMARY_FRONTEND_URL, isAllowedRedirectUrl } from "../_shared/frontend-config.ts";
 import type { createLogger } from "../_shared/correlation.ts";
 
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 export interface BlingOAuthContext {
   log: ReturnType<typeof createLogger>;
   corsHeaders: Record<string, string>;
@@ -372,7 +372,7 @@ export async function disconnect(supabase: ServiceClient, body: { tenant_id: str
   // Get current connection to revoke token
   const { data: connection } = await supabase
     .from('bling_connections')
-    .select('id, access_token_encrypted')
+    .select('id, access_token_encrypted, refresh_token_encrypted') // readBlingTokens exige os dois: só com o de acesso o token nunca era revogado
     .eq('tenant_id', tenant_id)
     .single();
 

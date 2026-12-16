@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "../_shared/correlation.ts";
 
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 const log = createLogger("li-sync", "bg");
 
 export const LI_API_BASE = 'https://api.awsli.com.br/v1';

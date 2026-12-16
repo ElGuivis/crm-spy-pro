@@ -4,7 +4,7 @@
  */
 
 import { SMTPClient } from "https://deno.land/x/denomailer@1.4.0/mod.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 import { buildSafeMailOptions } from "./mime-safe.ts";
 const log = createLogger("email-sender", "shared");
@@ -127,7 +127,7 @@ export async function sendEmail(
  * Get email integration config for a tenant
  */
 export async function getEmailConfig(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   emailIntegrationId: string
 ): Promise<{ config: EmailConfig | null; error?: string }> {
   const { data: emailData, error } = await supabase

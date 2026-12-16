@@ -1,8 +1,8 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import { ensureBlingToken } from "../_shared/bling-token-refresh.ts";
 
-export type Log = { info: (...a: unknown[]) => void; warn: (...a: unknown[]) => void; error: (...a: unknown[]) => void };
+export type Log = { info: (msg: string, ...a: unknown[]) => void; warn: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void };
 
 export const BLING_API_BASE = 'https://api.bling.com.br/Api/v3';
 export const PAGE_SIZE = 100;

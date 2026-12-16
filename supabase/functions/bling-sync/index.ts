@@ -5,13 +5,12 @@
  * Domain logic extracted to _shared/bling-sync-{orders,customers,products}.ts
  */
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import { requireUserOrInternalAuth } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
-import { ensureBlingToken } from "../_shared/bling-token-refresh.ts";
+import { ensureBlingToken, type BlingTokenConnection } from "../_shared/bling-token-refresh.ts";
 import type { ServiceClient } from "../_shared/supabase-types.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
-import { type BlingConnection } from "../_shared/bling-sync-helpers.ts";
 import { syncOrders } from "../_shared/bling-sync-orders.ts";
 import { syncCustomersFromOrders } from "../_shared/bling-sync-customers.ts";
 import { syncProducts } from "../_shared/bling-sync-products.ts";
@@ -23,14 +22,14 @@ declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
 /** Tempo de pedidos por chamada (o runtime encerra a chamada perto de 150 s). */
 const ORDERS_BUDGET_MS = 100_000;
 
-async function priorSaved(supabase: ReturnType<typeof createClient>, jobId: string): Promise<number> {
+async function priorSaved(supabase: SupabaseClient, jobId: string): Promise<number> {
   const { data } = await supabase.from('bling_sync_jobs').select('saved_count').eq('id', jobId).maybeSingle();
   return Number((data as { saved_count?: number } | null)?.saved_count) || 0;
 }
 
 /** Grava onde parou e chama o bling-sync de novo para continuar (carga de pedidos grande). */
 async function continueOrders(
-  supabase: ReturnType<typeof createClient>, integrationId: string, syncLogId: string, jobId: string,
+  supabase: SupabaseClient, integrationId: string, syncLogId: string, jobId: string,
   next: { query: number; page: number }, syncedNow: number, jobIds: string[],
 ): Promise<string> {
   const saved = (await priorSaved(supabase, jobId)) + syncedNow;
@@ -47,7 +46,7 @@ async function continueOrders(
   return `[bling-sync] orders: ${saved} salvos, continua na página ${next.page} (HTTP ${res.status})`;
 }
 
-async function ensureValidToken(supabase: ServiceClient, connection: BlingConnection): Promise<string> {
+async function ensureValidToken(supabase: ServiceClient, connection: BlingTokenConnection): Promise<string> {
   return ensureBlingToken(supabase, connection, '[bling-sync]');
 }
 

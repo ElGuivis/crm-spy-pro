@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
@@ -50,8 +50,8 @@ Deno.serve(async (req) => {
 
 /** Registra os webhooks se ainda não estiverem (no máximo uma tentativa por dia; com Personal Token a loja costuma recusar, e o motivo fica em metadata.webhooks_error). */
 async function ensureWebhooks(
-  supabase: ReturnType<typeof createClient>, integ: { id: string; metadata: unknown }, auth: string, supabaseUrl: string,
-  log: { info: (...a: unknown[]) => void },
+  supabase: SupabaseClient, integ: { id: string; metadata: unknown }, auth: string, supabaseUrl: string,
+  log: { info: (msg: string, ...a: unknown[]) => void },
 ) {
   const meta = (integ.metadata && typeof integ.metadata === "object" ? integ.metadata : {}) as Record<string, unknown>;
   if (meta.webhooks_registered_at) return;

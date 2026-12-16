@@ -5,11 +5,11 @@
  * Handles: create, connect (QR), recreate, status, logout, delete
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import type { Logger } from "./correlation.ts";
 import { waWebhookUrl } from "./wa-webhook-token.ts";
 
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 

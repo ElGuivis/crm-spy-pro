@@ -1,9 +1,9 @@
 // Regra única de contato (Fase N3): todo envio de marketing/automação consulta `canContact`/`blockedTargets` antes e grava `recordTouches` depois.
 // As regras ficam em SQL (get_contact_blockers) para valer em lote: supressão de e-mail, telefone bloqueado, limite diário por pessoa
 // (todos os canais somados) e prioridade (disparo em massa cede a quem recebeu algo de ciclo de vida). Cashback, aniversário e status de pedido (transacional) não entram no limite; só respeitam bloqueio e supressão.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 export type TouchPurpose = "campaign" | "bulk" | "recovery" | "welcome" | "cashback" | "cashback_reminder" | "birthday" | "reactivation" | "order_status";
 export type TouchChannel = "email" | "whatsapp";

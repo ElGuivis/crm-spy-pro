@@ -2,12 +2,28 @@
  * Execução de cada tipo de nó do fluxo do Instagram (texto, botões, condição, espera, IA...).
  * Separado do index.ts, que cuida só de carregar a execução e percorrer o grafo.
  */
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
 export interface NodeResult { status?: string; action?: string; output?: Record<string, unknown>; contextUpdates?: Record<string, unknown>; selectedHandle?: string; waitSeconds?: number }
 
-export async function executeNode(supabase: ReturnType<typeof createClient>, node: { id: string; node_type: string; config: Record<string, unknown> }, context: Record<string, unknown>, run: Record<string, unknown>): Promise<NodeResult> {
-  const config = node.config || {};
+/** Campos da configuração do nó usados aqui (gravados pelo editor de fluxos). */
+type NodeConfig = Record<string, unknown> & {
+  text?: string; caption?: string; url?: string; prompt?: string; title?: string; label?: string;
+  field?: string; operator?: string; value?: string; reason?: string; duration?: string;
+  comment_id?: string; consent_label?: string; ref_key?: string; tag_id?: string; user_id?: string;
+  seconds?: number; timeout_seconds?: number; track_clicks?: boolean;
+  options?: { label: string }[]; variants?: { handle: string; weight?: number }[];
+};
+
+/** Campos da execução (instagram_flow_runs) usados aqui. */
+type FlowRun = Record<string, unknown> & {
+  id?: string; flow_id?: string; tenant_id?: string; contact_id?: string; thread_id?: string;
+  context?: { channel_id?: string } | null;
+};
+
+export async function executeNode(supabase: SupabaseClient, node: { id: string; node_type: string; config: Record<string, unknown> }, context: Record<string, unknown>, runIn: Record<string, unknown>): Promise<NodeResult> {
+  const config = (node.config || {}) as NodeConfig;
+  const run = runIn as FlowRun;
 
   switch (node.node_type) {
     case "send_text": {
@@ -40,7 +56,7 @@ export async function executeNode(supabase: ReturnType<typeof createClient>, nod
 
     case "send_quick_replies": {
       const text = interpolate(config.text || "", context);
-      const options = (config.options as { label: string }[] || []).map((o) => o.label).join("\n");
+      const options = (config.options || []).map((o) => o.label).join("\n");
       await supabase.functions.invoke("instagram-send-message", {
         body: {
           channel_id: run.context?.channel_id || "",
@@ -85,7 +101,7 @@ export async function executeNode(supabase: ReturnType<typeof createClient>, nod
     }
 
     case "split_random": {
-      const variants = (config.variants as { handle: string; weight?: number }[]) || [{ handle: "a", weight: 50 }, { handle: "b", weight: 50 }];
+      const variants = config.variants || [{ handle: "a", weight: 50 }, { handle: "b", weight: 50 }];
       const totalWeight = variants.reduce((sum: number, v) => sum + (v.weight || 1), 0);
       let random = Math.random() * totalWeight;
       let selectedHandle = variants[0].handle;

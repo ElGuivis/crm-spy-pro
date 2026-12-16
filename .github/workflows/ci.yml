@@ -108,6 +108,29 @@ jobs:
       - name: Audit function contracts
         run: deno run --allow-read scripts/audit-function-contracts.ts
 
+  # Checagem de tipos de TODAS as edge functions e dos testes. Sem ela os erros se acumularam
+  # (574 em 16/12/2026) e esconderam bugs reais: estoque zerado pelo webhook da loja, .catch
+  # inexistente no supabase-js, convite de equipe olhando o usuário errado.
+  edge-function-typecheck:
+    name: Edge Function Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: quality
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v1.46.3
+
+      - name: deno check (funções + testes)
+        working-directory: supabase/functions
+        run: |
+          deno check --no-lock \
+            $(find . -name index.ts -not -path './_shared/*' -not -path './tests/*' | sort) \
+            $(find tests -name '*.test.ts' | sort)
+
   edge-function-tests:
     name: Edge Function Security Tests
     runs-on: ubuntu-latest

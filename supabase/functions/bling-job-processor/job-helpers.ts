@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { ensureBlingToken } from "../_shared/bling-token-refresh.ts";
+import { ensureBlingToken, type BlingTokenConnection } from "../_shared/bling-token-refresh.ts";
 import { createLogger } from "../_shared/correlation.ts";
 import type { ServiceClient } from "../_shared/supabase-types.ts";
 
@@ -10,7 +10,7 @@ export const RATE_LIMIT_DELAY = 400;
 
 export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function ensureValidToken(supabase: ServiceClient, connection: Record<string, unknown>): Promise<string> {
+export async function ensureValidToken(supabase: ServiceClient, connection: BlingTokenConnection): Promise<string> {
   return ensureBlingToken(supabase, connection, '[BLING-JOB]');
 }
 

@@ -6,6 +6,7 @@ import { buildStoreProfileBlock, fetchStoreProfile, GROUNDING_RULES } from "./ai
 import { buildKnowledgeInfo } from "./ai-chat-knowledge.ts";
 import { AI_BUSY_MESSAGE } from "./ai-chat-retry.ts";
 import { lastContactQuestion } from "./ai-chat-catalog.ts";
+import type { ChatMessage } from "./supabase-types.ts";
 
 interface AICallerOpts {
   supabase: any;
@@ -94,9 +95,9 @@ INSTRUÇÕES IMPORTANTES:
 4. Combine informações de mensagens anteriores para entender o contexto (o cliente pode enviar nome, CPF e pedido em mensagens separadas).
 `;
 
-  const aiMessages = [
+  const aiMessages: ChatMessage[] = [
     { role: 'system', content: fullSystemPrompt },
-    ...messageHistory.map(m => ({ role: m.sender_type === 'contact' ? 'user' : 'assistant', content: m.content })),
+    ...messageHistory.map((m): ChatMessage => ({ role: m.sender_type === 'contact' ? 'user' : 'assistant', content: m.content })),
   ];
 
   const aiConfig2 = await getAIConfig(supabase, tenantId);

@@ -9,9 +9,9 @@ import {
   WhatsAppConfig,
 } from "./whatsapp-sender.ts";
 import { replaceMessagePlaceholders } from "./wa-webhook-message-parser.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 
 export interface MenuOption {
   id: string;

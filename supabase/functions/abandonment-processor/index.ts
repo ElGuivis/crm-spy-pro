@@ -41,7 +41,8 @@ Deno.serve(async (req) => {
     await requireInternalAuth(req);
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabase = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    ctx = { supabase, supabaseUrl, log, deadline: Date.now() + BUDGET_MS, sent: { email: 0, whatsapp: 0 }, campaigns: new Map(), email: new Map() };
+    const run: Ctx = { supabase, supabaseUrl, log, deadline: Date.now() + BUDGET_MS, sent: { email: 0, whatsapp: 0 }, campaigns: new Map(), email: new Map() };
+    ctx = run; // o finally fecha as sessões de e-mail
 
     // "quem comprou sai do fluxo" (refresh_abandonment_recovery) roda em cada fluxo, logo antes de buscar os candidatos (processFlow)
     const { data: flows, error } = await supabase.from("abandonment_flows").select("*").eq("enabled", true);
@@ -49,11 +50,11 @@ Deno.serve(async (req) => {
 
     const summary: Record<string, unknown>[] = [];
     for (const flow of (flows ?? []) as Flow[]) {
-      if (timeLeft(ctx) < 10_000) break;
-      try { summary.push(await processFlow(ctx, flow)); }
+      if (timeLeft(run) < 10_000) break;
+      try { summary.push(await processFlow(run, flow)); }
       catch (e) { log.error(`[ABANDON] fluxo ${flow.kind}: ${(e as Error).message}`); summary.push({ kind: flow.kind, error: (e as Error).message }); }
     }
-    return json({ success: true, sent: ctx.sent, flows: summary });
+    return json({ success: true, sent: run.sent, flows: summary });
   } catch (error: unknown) {
     if (error instanceof Response) return error;
     log.error("[ABANDON]", error);

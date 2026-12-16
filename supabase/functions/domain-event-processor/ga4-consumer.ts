@@ -4,12 +4,12 @@
 // 02/12/2026: o refund só sai se o GA4 tiver registrado o `purchase` do pedido. Cartão recusado na hora muitas vezes não
 // gera purchase (7 de 11 recusas entre 12/11 e 02/12) e o refund sem compra deixava a receita do GA4 negativa ("(not set)").
 // Como o GA4 leva horas para mostrar um evento, a decisão espera GA4_PURCHASE_WAIT_HOURS desde a criação do pedido.
-import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { isReversedStatus } from "../_shared/cashback-rules.ts";
 import { loadGa4Config, runGa4Report, type Ga4Config } from "../_shared/ga4-api.ts";
 import type { DomainEvent, LiOrderRow, Outcome } from "./consumers.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 /** Pedido mais velho que isto não gera refund: o GA4 pode nem ter recebido o purchase (importação de pedidos antigos). */
 export const GA4_MAX_ORDER_AGE_DAYS = 30;

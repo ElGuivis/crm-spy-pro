@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { liAuthHeader } from "../_shared/li-auth.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 const BASE = "https://api.awsli.com.br/v1";
 const PER_RUN = 45;   // ~1 chamada por segundo: a loja limita 100/min no total
 const PAUSE_MS = 700;
@@ -10,7 +10,7 @@ interface Job { id: string; tenant_id: string; integration_id: string; target_gr
 interface Item { li_customer_id: number; new_group: string | null }
 
 /** Executa as alterações de grupo pendentes (PUT /v1/cliente/{id}/grupo), no ritmo que a loja aguenta. */
-export async function runGroups(supabase: Supabase, log: { info: (...a: unknown[]) => void; error: (...a: unknown[]) => void }) {
+export async function runGroups(supabase: Supabase, log: { info: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void }) {
   const { data: jobs } = await supabase.from("li_group_jobs").select("id, tenant_id, integration_id, target_group").eq("status", "running").order("created_at").limit(3);
   let processed = 0;
   for (const job of (jobs ?? []) as Job[]) {

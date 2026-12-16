@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { chunkArray, type Recipient } from "./audience-resolvers.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 export interface Sender { email: string; name: string }
 

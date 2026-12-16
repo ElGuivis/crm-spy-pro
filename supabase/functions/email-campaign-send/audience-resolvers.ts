@@ -1,6 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 export type Recipient = { email: string; name: string | null; phone: string | null };
 export type AudienceFilters = { integration_id?: string; tag_ids?: string[]; name_contains?: string; email_contains?: string; phone_contains?: string; doc_contains?: string; updated_from?: string; updated_to?: string };
@@ -63,7 +63,7 @@ export async function fetchRecipientsByFilters(supabase: Supabase, tenantId: str
   if (Array.isArray(filters.tag_ids) && filters.tag_ids.length > 0) {
     const { data: tagRows, error: tagError } = await supabase.from("customer_tags").select("customer_id").eq("tenant_id", tenantId).in("tag_id", filters.tag_ids);
     if (tagError) throw tagError;
-    eligibleCustomerIds = Array.from(new Set((tagRows || []).map((row: Record<string, unknown>) => row.customer_id))).filter(Boolean);
+    eligibleCustomerIds = Array.from(new Set((tagRows || []).map((row: Record<string, unknown>) => row.customer_id as string))).filter(Boolean);
     if (eligibleCustomerIds.length === 0) return [];
   }
 

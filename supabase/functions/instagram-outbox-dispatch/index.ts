@@ -96,7 +96,7 @@ serve(async (req) => {
               { url: `https://graph.instagram.com/v21.0/${igUserId}/messages` },
             ];
 
-        let result: Record<string, unknown> | null = null;
+        let result: { error?: { message?: string; type?: string; code?: number }; message_id?: string; id?: string } | null = null;
         let sentOk = false;
         let lastApiError = "Unknown API error";
 
@@ -125,7 +125,7 @@ serve(async (req) => {
 
         await recordSuccess(circuitConfig);
 
-        const providerMsgId = result.message_id || result.id;
+        const providerMsgId = result?.message_id || result?.id;
 
         await supabase.from("instagram_outbox").update({
           status: "sent",
@@ -171,8 +171,8 @@ serve(async (req) => {
             source_queue: "instagram_outbox",
             source_item_id: item.id,
             channel_type: "instagram",
-            channel_id: (item.channel as Record<string, unknown>)?.id,
-            destination: (item.contact as Record<string, unknown>)?.igsid || "unknown",
+            channel_id: (item.channel as { id?: string } | null)?.id,
+            destination: (item.contact as { igsid?: string } | null)?.igsid || "unknown",
             payload: (item.payload as Record<string, unknown>) || {},
             error_message: errorMsg,
             error_code: errorCode || undefined,

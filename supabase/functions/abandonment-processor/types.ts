@@ -1,10 +1,10 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import type { CartItem, FlowStep } from "../_shared/abandonment-render.ts";
 import type { RateLimiter, SmtpSession } from "../_shared/email-sender-pool.ts";
 import type { EmailConfig } from "../_shared/email-sender.ts";
 
-export type Supabase = ReturnType<typeof createClient>;
-export type Log = { info: (...a: unknown[]) => void; error: (...a: unknown[]) => void; warn?: (...a: unknown[]) => void };
+export type Supabase = SupabaseClient;
+export type Log = { info: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void; warn?: (msg: string, ...a: unknown[]) => void };
 export type Channel = "email" | "whatsapp";
 export type Kind = "cart" | "browse" | "order" | "welcome";
 

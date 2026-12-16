@@ -1,5 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import { requireUserOrInternalAuth } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
 import { liAuthHeader } from "../_shared/li-auth.ts";
@@ -113,8 +113,8 @@ Deno.serve(async (req) => {
 
     if (!integration?.api_key) throw new Error('No connected Loja Integrada integration found');
 
-    const intId = integration.id;
-    const tenantId = integration.tenant_id;
+    const intId = integration.id as string;
+    const tenantId = integration.tenant_id as string;
     const authHeader = liAuthHeader(integration.api_key as string);
 
     if (action === 'register-webhook') {
@@ -128,7 +128,7 @@ Deno.serve(async (req) => {
     const isFirstSync = !integration.last_sync_at;
 
     await supabase.from('integrations').update({ last_sync_at: new Date().toISOString(), initial_sync_completed: true, error_message: null }).eq('id', intId);
-    EdgeRuntime.waitUntil(runFullSync(supabase, intId, tenantId, authHeader, syncType || 'all', syncId));
+    EdgeRuntime.waitUntil(runFullSync(supabase, intId, tenantId, authHeader, String(syncType || 'all'), syncId));
 
     return new Response(JSON.stringify({ success: true, message: 'Sincronização iniciada', syncId, isFirstSync }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

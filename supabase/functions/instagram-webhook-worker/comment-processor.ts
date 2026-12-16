@@ -1,8 +1,8 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "../_shared/correlation.ts";
 import { logEvent } from './messaging-processor.ts';
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 type Log = ReturnType<typeof createLogger>;
 
 export async function processCommentEvent(supabase: Supabase, channel: { id: string; tenant_id: string }, value: Record<string, unknown>, entryTime: number, log: Log) {

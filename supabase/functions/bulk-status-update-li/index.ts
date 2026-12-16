@@ -1,5 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { liAuthHeader } from "../_shared/li-auth.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
@@ -259,7 +259,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    const totals = summary.reduce(
+    const totals = summary.reduce<{ updated: number; failed: number }>(
       (acc, r) => ({
         updated: acc.updated + ((r.updated as number) || 0),
         failed: acc.failed + ((r.failed as number) || 0),

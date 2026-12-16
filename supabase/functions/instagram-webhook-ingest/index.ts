@@ -107,7 +107,7 @@ serve(async (req) => {
   }
 
   // Extract channel info from entries
-  const entries = payload.entry || [];
+  const entries = (Array.isArray(payload.entry) ? payload.entry : []) as { id?: string; time?: number }[];
   let channelId: string | null = null;
   let providerDeliveryKey = "";
 

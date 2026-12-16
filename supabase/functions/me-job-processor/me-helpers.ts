@@ -1,9 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { syncStatusToLojaIntegrada } from "../_shared/li-status-sync.ts";
 import { createLogger } from "../_shared/correlation.ts";
 import { liStatusFor, MATE_STATUSES, shouldAdvance, statusByTrackingCode } from "./reconcile-rules.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 type Log = ReturnType<typeof createLogger>;
 
 export const MELHOR_ENVIO_ENVIRONMENT = Deno.env.get("MELHOR_ENVIO_ENVIRONMENT") || "sandbox";

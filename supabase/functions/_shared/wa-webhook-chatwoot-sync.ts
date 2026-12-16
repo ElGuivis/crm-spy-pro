@@ -2,12 +2,12 @@
  * Chatwoot sync logic extracted from whatsapp-webhook.
  * Handles contact creation, conversation creation, and message forwarding to Chatwoot.
  */
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 const log = createLogger("wa-webhook-chatwoot-sync", "shared");
 
 
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 
 interface ChatwootSyncParams {
   supabase: ServiceClient;

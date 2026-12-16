@@ -41,7 +41,7 @@ export async function resolveLidPhone(
 
   const possiblePhoneSources: (string | undefined)[] = [
     payload.sender,
-    payload.data.key?.remoteJidAlt,
+    payload.data.key?.remoteJidAlt as string | undefined,
     payload.data?.participant,
     payload?.participant,
   ];

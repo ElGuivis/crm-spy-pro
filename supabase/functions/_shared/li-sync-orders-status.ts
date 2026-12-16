@@ -2,12 +2,12 @@
  * Loja Integrada — updateOrderStatuses: poll LI API and sync status changes for existing orders.
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 import { processOrderNotificationsInJob } from "./li-sync-carts.ts";
 
 const log = createLogger("li-sync-orders", "shared");
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 
 const LI_API_BASE = "https://api.awsli.com.br/v1";
 

@@ -1,6 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { requireUserAuth, assertTenantMatch } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
@@ -28,7 +28,7 @@ function buildProviderConfig(provider: string, apiKey: string): AIProviderConfig
   };
 }
 
-async function getAIConfig(supabase: ReturnType<typeof createClient>, tenantId: string): Promise<AIProviderConfig | null> {
+async function getAIConfig(supabase: SupabaseClient, tenantId: string): Promise<AIProviderConfig | null> {
   const { data: creds } = await supabase
     .from('tenant_ai_credentials')
     .select('id, provider, api_key_encrypted, is_active, is_default')

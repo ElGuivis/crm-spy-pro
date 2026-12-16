@@ -1,9 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { liAuthHeader } from "./li-auth.ts";
 import type { LiCouponKind } from "./li-coupons.ts";
 import { issueCoupon, type CouponOrigin } from "./coupon-issuer.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 /** Cupom único por destinatário (email_campaigns.unique_coupon). */
 export interface UniqueCouponConfig { tipo: LiCouponKind; valor: number; validade_dias: number; valor_minimo?: number | null; prefixo?: string }

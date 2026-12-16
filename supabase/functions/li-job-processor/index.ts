@@ -1,5 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { liAuthHeader } from "../_shared/li-auth.ts";
 import { syncNewCustomers, updateExistingCustomers } from "../_shared/li-sync-customers.ts";

@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { isCircuitClosed, recordSuccess, recordFailure } from "../_shared/circuit-breaker.ts";
@@ -11,6 +11,15 @@ import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outb
 import { refundMessageToken } from "../_shared/token-refund.ts";
 
 const MAX_ATTEMPTS = 5;
+
+/** Linha da fila com o canal embutido (whatsapp_channels: um por item, não lista). */
+type OutboundChannel = { id: string; provider: string; provider_account_id: string | null; access_token: string | null };
+type OutboundItem = {
+  id: string; to_phone_e164: string; payload_json: Record<string, unknown> | null; status: string;
+  attempts: number | null; message_id: string | null; tenant_id: string; channel: OutboundChannel | null;
+};
+/** Resposta do provedor: Evolution devolve key.id; Meta devolve messages[0].id. */
+type SendResult = Record<string, unknown> & { key?: { id?: string }; messageId?: string; messages?: { id?: string }[] };
 const FUNCTION_NAME = "process-outbound-queue";
 
 function formatPhoneNumber(phone: string): string {
@@ -69,7 +78,7 @@ serve(async (req) => {
     let failed = 0;
     let dead = 0;
 
-    for (const item of items) {
+    for (const item of items as unknown as OutboundItem[]) {
       try {
         const channel = item.channel;
         if (!channel) throw new Error('Channel not found');
@@ -93,7 +102,7 @@ serve(async (req) => {
         }
 
         const payload = item.payload_json as { text?: string; content?: string; quoted_message_id?: string; metadata?: Record<string, unknown> };
-        let sendResult: Record<string, unknown>;
+        let sendResult: SendResult;
 
         if (providerName === 'evolution') {
           if (!evolutionApiUrl || !evolutionApiKey) throw new Error('Evolution API not configured');
@@ -176,7 +185,7 @@ serve(async (req) => {
         const permanent = isPermanentRecipientError(errorMsg) || unconfirmed;
         const newAttempts = permanent ? MAX_ATTEMPTS : (item.attempts || 0) + 1;
         const tenantId = item.tenant_id;
-        const providerName = (item.channel as Record<string, unknown>)?.provider;
+        const providerName = item.channel?.provider;
 
         // Record circuit breaker failure
         if (!permanent && providerName && tenantId) {
@@ -203,7 +212,7 @@ serve(async (req) => {
             source_queue: "outbound_queue",
             source_item_id: item.id,
             channel_type: "whatsapp",
-            channel_id: (item.channel as Record<string, unknown>)?.id,
+            channel_id: item.channel?.id,
             destination: item.to_phone_e164,
             payload: item.payload_json as Record<string, unknown>,
             error_message: errorMsg,

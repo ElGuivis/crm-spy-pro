@@ -1,9 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { resolveInstagramAccessToken } from "../_shared/ig-token-resolver.ts";
 import { createLogger } from "../_shared/correlation.ts";
 import { brtDate } from "../_shared/brt.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 type Log = ReturnType<typeof createLogger>;
 
 export interface IgChannel { id: string; tenant_id: string; ig_user_id: string; access_token_encrypted: string }
@@ -103,10 +103,11 @@ export async function processMessagingEvent(supabase: Supabase, channel: IgChann
       threadId = racedThread.id;
     }
     if (entrypointType === "ref_url" && entrypointRef) {
-      const rpcResult = await supabase.rpc("increment_deep_link_conversations", { p_ref_key: entrypointRef }).catch(() => null);
+      // o cliente do banco devolve o erro em vez de lançar: `.catch` não existe nele (lançava TypeError e a mensagem falhava)
+      const rpcResult = await supabase.rpc("increment_deep_link_conversations", { p_ref_key: entrypointRef });
       if (!rpcResult?.data) {
         const { data: linkRow } = await supabase.from("instagram_deep_links").select("id, conversation_count").eq("ref_key", entrypointRef).eq("channel_id", channel.id).maybeSingle();
-        if (linkRow) await supabase.from("instagram_deep_links").update({ conversation_count: (linkRow.conversation_count || 0) + 1 }).eq("id", linkRow.id).catch(() => {});
+        if (linkRow) await supabase.from("instagram_deep_links").update({ conversation_count: (linkRow.conversation_count || 0) + 1 }).eq("id", linkRow.id);
       }
     }
   }

@@ -1,4 +1,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+
+async function findAuthUserByEmail(url: string, serviceKey: string, email: string): Promise<{ id: string } | null> {
+  const res = await fetch(`${url}/auth/v1/admin/users?filter=${encodeURIComponent(email)}&page=1&per_page=50`, {
+    headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+  });
+  if (!res.ok) throw new Error(`Falha ao procurar usuário (${res.status})`);
+  const body = await res.json() as { users?: { id: string; email?: string | null }[] };
+  return body.users?.find((u) => (u.email || "").toLowerCase() === email) ?? null;
+}
 import { requireUserAuth, assertTenantMatch } from "../_shared/auth-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { PRIMARY_FRONTEND_URL } from "../_shared/frontend-config.ts";
@@ -70,14 +79,9 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Check if user already exists (targeted lookup, not listUsers)
-    const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers({
-      filter: `email.eq.${normalizedEmail}`,
-      page: 1,
-      perPage: 1,
-    });
-
-    const targetUser = existingUsers?.users?.[0];
+    // O usuário já existe? O listUsers do supabase-js ignora "filter" (só manda page/perPage) e devolvia
+    // o PRIMEIRO usuário do sistema; o filtro do servidor (parte do e-mail) vai direto na API e o e-mail é conferido aqui.
+    const targetUser = await findAuthUserByEmail(supabaseUrl, supabaseServiceKey, normalizedEmail);
 
     if (targetUser) {
       const { data: existingMember } = await supabaseAdmin

@@ -1,5 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import { loadChannelScope, productListParams } from '../_shared/bling-channels.ts';
 import { BLING_API_BASE, PAGE_SIZE, UPSERT_CHUNK_SIZE, RATE_LIMIT_DELAY, MAX_PAGES_PER_RUN, type BlingConnection, type Log, chunkArray, delay, ensureValidToken, updateJobProgress, getJobStatus } from './job-helpers.ts';
 

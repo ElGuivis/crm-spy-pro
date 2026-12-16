@@ -6,10 +6,10 @@
  */
 
 import { brPhoneVariants, pickExactFirst } from "./br-phone.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
 interface AutomationConversationParams {
-  supabase: ReturnType<typeof createClient>;
+  supabase: SupabaseClient;
   tenantId: string;
   customerPhone: string;
   integrationId: string;
@@ -106,7 +106,7 @@ export async function ensureAutomationConversation({
 }
 
 async function createConversation(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   tenantId: string,
   contactId: string,
   integrationId: string,
@@ -195,7 +195,7 @@ async function createConversation(
 }
 
 async function saveOutboundMessage(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   conversationId: string,
   tenantId: string,
   content: string,

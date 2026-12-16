@@ -1,6 +1,6 @@
 import { isSaleStatus } from "../_shared/order-status.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
-type ServiceClient = ReturnType<typeof createClient>;
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
+type ServiceClient = SupabaseClient;
 import { requireUserOrInternalAuth } from "../_shared/auth-guard.ts"
 import { requireResource } from "../_shared/resource-guard.ts"
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
 
     async function fetchAllRows<T = Record<string, unknown>>(
       table: string,
-      query: (from: Record<string, unknown>) => { range: (start: number, end: number) => Promise<{ data: T[] | null; error: Error | null }> },
+      query: (from: ReturnType<typeof supabaseAdmin.from>) => { range: (start: number, end: number) => PromiseLike<{ data: T[] | null; error: unknown }> },
       pageSize = 1000
     ): Promise<T[]> {
       const allRows: T[] = []
@@ -78,9 +78,10 @@ Deno.serve(async (req) => {
 
     if (source_type === 'loja_integrada') {
       // venda = tudo que não é cancelado/devolvido/aguardando (_shared/order-status.ts)
-      const allLiOrders = await fetchAllRows('li_orders', (from: Record<string, unknown>) =>
+      const allLiOrders = await fetchAllRows<Record<string, unknown> & { customer_id: string | null }>('li_orders', (from) =>
         from.select('id, customer_id, totals_json, status_name, created_at_remote, raw_json')
           .eq('integration_id', integration_id).eq('tenant_id', tenantId)
+          .order('id') // paginação sem ordem pode pular ou repetir pedidos (a sincronização grava enquanto lemos)
       )
       const orders = allLiOrders.filter((o: Record<string, unknown>) => isSaleStatus(o.status_name as string | null))
       cachedLiOrders = orders
@@ -154,9 +155,10 @@ Deno.serve(async (req) => {
         })
       }
     } else if (source_type === 'bling') {
-      const orders = await fetchAllRows('bling_orders', (from: Record<string, unknown>) =>
+      const orders = await fetchAllRows('bling_orders', (from) =>
         from.select('id, cliente_id, cliente_nome, cliente_email, cliente_telefone, cliente_cpf_cnpj, valor_total, situacao_nome, data_criacao')
           .eq('integration_id', integration_id).eq('tenant_id', tenantId)
+          .order('id')
       )
 
       const paidKeywords = ['pago', 'faturado', 'enviado', 'entregue', 'atendido', 'completo']

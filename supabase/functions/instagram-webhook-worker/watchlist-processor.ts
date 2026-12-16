@@ -1,8 +1,8 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "../_shared/correlation.ts";
 import { logEvent, type IgChannel } from './messaging-processor.ts';
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 type Log = ReturnType<typeof createLogger>;
 
 export async function processStoryMentionEvent(supabase: Supabase, channel: { id: string; tenant_id: string }, value: Record<string, unknown>, entryTime: number, log: Log) {
@@ -17,7 +17,7 @@ export async function processStoryMentionEvent(supabase: Supabase, channel: { id
     const { data: recent } = await supabase.from("instagram_comment_replies_log").select("id").eq("comment_id", `mention:${mentionerId}`).eq("reply_type", "story_mention").gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).maybeSingle();
     if (recent) continue;
 
-    await supabase.from("instagram_comment_replies_log").insert({ tenant_id: channel.tenant_id, channel_id: channel.id, comment_id: `mention:${mentionerId}`, reply_type: "story_mention" }).catch(() => {});
+    await supabase.from("instagram_comment_replies_log").insert({ tenant_id: channel.tenant_id, channel_id: channel.id, comment_id: `mention:${mentionerId}`, reply_type: "story_mention" }); // sem .catch: o cliente do banco devolve o erro
 
     if (rule.private_reply_flow_id) {
       await supabase.functions.invoke("instagram-trigger-dispatcher", { body: { event_type: "story_mention", channel_id: channel.id, thread_id: "pending", contact_id: mentionerId, tenant_id: channel.tenant_id, message_text: "", message_id: `mention:${Date.now()}` } }).catch((e: unknown) => log.error("[ig-worker] Story mention trigger error:", e));

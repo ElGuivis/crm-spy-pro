@@ -1,7 +1,15 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { readBlingTokens, writeBlingTokens } from "./credential-helpers.ts";
 import { createLogger } from "./correlation.ts";
 const log = createLogger("bling-token-refresh", "shared");
+
+/** Colunas da conexão que a renovação usa (os tokens cifrados podem faltar: aí não há token válido). */
+export type BlingTokenConnection = {
+  id: string;
+  access_token_encrypted: string | null;
+  refresh_token_encrypted: string | null;
+  token_expires_at: string;
+};
 
 
 /**
@@ -10,8 +18,8 @@ const log = createLogger("bling-token-refresh", "shared");
  * refreshes if expiring, writes back to both encrypted and plaintext.
  */
 export async function ensureBlingToken(
-  supabase: ReturnType<typeof createClient>,
-  connection: Record<string, unknown>,
+  supabase: SupabaseClient,
+  connection: BlingTokenConnection,
   logPrefix = "[bling]"
 ): Promise<string> {
   // Read tokens preferring encrypted columns

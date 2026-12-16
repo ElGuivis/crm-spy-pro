@@ -1,11 +1,11 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { meTrackingFetch, trackingEventsFrom } from "../_shared/me-tracking-api.ts";
 import { syncStatusToLojaIntegrada } from "../_shared/li-status-sync.ts";
 import { ensureFreshMeToken } from "../_shared/me-token.ts";
 import { createLogger } from "../_shared/correlation.ts";
 import { ME_API_URL, ME_USER_AGENT, mapStatus, buildShipmentData, reconcileLojaIntegradaStatus } from "./me-helpers.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 type Log = ReturnType<typeof createLogger>;
 
 export async function processCron(
@@ -23,7 +23,7 @@ export async function processCron(
   if (activeConfigs && activeConfigs.length > 0) {
     integrationsToProccess = activeConfigs.map(c => ({
       integration_id: c.integration_id,
-      tenant_id: (c.integrations as Record<string, unknown>).tenant_id,
+      tenant_id: (c.integrations as { tenant_id: string }).tenant_id,
       config_id: c.id,
       interval_minutes: c.interval_minutes || 30
     }));

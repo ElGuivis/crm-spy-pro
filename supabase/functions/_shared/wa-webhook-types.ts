@@ -51,7 +51,7 @@ export interface WaCtx {
   supabase: any;
   supabaseUrl: string;
   supabaseServiceKey: string;
-  log: { info: (...a: unknown[]) => void; error: (...a: unknown[]) => void; warn: (...a: unknown[]) => void };
+  log: { info: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void; warn: (msg: string, ...a: unknown[]) => void };
   corsHeaders: Record<string, string>;
   chatwootPlatformUrl: string;
   // Tenant + integration

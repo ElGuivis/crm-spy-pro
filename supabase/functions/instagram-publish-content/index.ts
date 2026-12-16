@@ -10,6 +10,7 @@ Deno.serve(async (req) => {
   const corsHeaders = getRestrictedCorsHeaders(req);
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
+  let contentIdForError: string | null = null;
   try {
     const auth = await requireUserOrInternalAuth(req);
 
@@ -18,8 +19,9 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    const { content_id } = await req.json();
+    const { content_id } = await req.json() as { content_id?: string };
     if (!content_id) throw new Error("Missing content_id");
+    contentIdForError = content_id;
 
 
     const { data: content, error: contentError } = await supabase
@@ -38,7 +40,7 @@ Deno.serve(async (req) => {
       assertTenantMatch(auth.tenantId!, content.tenant_id, req);
     }
 
-    const channel = content.channel as Record<string, unknown>;
+    const channel = content.channel as { access_token_encrypted?: string; ig_user_id?: string } | null;
     if (!channel?.access_token_encrypted) throw new Error("Channel not connected");
 
     let accessToken: string | null = null;
@@ -174,18 +176,19 @@ Deno.serve(async (req) => {
   } catch (err: unknown) {
     if (err instanceof Response) return err;
     log.error("[publish-content] Error:", err);
+    const errMsg = err instanceof Error ? err.message : String(err);
 
+    // marca a publicação como falha (antes relia o corpo já consumido e nunca marcava)
     try {
-      const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-      const { content_id } = await req.clone().json().catch(() => ({}));
-      if (content_id) {
+      if (contentIdForError) {
+        const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
         await supabase.from("instagram_content").update({
-          status: "failed", error_message: err.message,
-        }).eq("id", content_id);
+          status: "failed", error_message: errMsg,
+        }).eq("id", contentIdForError);
       }
     } catch { /* best effort */ }
 
-    return new Response(JSON.stringify({ error: err.message }), {
+    return new Response(JSON.stringify({ error: errMsg }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 
-let _log: { info: (...a: unknown[]) => void; warn: (...a: unknown[]) => void; error: (...a: unknown[]) => void };
+let _log: { info: (msg: string, ...a: unknown[]) => void; warn: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void };
 
 export function setLog(l: typeof _log) { _log = l; }
 

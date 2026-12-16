@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { Client } from "https://deno.land/x/postgres@v0.17.0/mod.ts";
 import { requireUserAuth } from "../_shared/auth-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
@@ -7,7 +7,7 @@ import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
 
 type Logger = ReturnType<typeof createLogger>;
-type SupabaseAdmin = ReturnType<typeof createClient>;
+type SupabaseAdmin = SupabaseClient;
 
 // Use direct DB connection so the cascade delete (which traverses 70+ FK tables
 // containing hundreds of thousands of rows for a real tenant) is not killed by

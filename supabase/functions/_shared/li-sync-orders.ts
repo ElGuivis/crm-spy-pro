@@ -3,12 +3,12 @@
  * Extracted from li-job-processor/index.ts
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 import { processOrder } from "./li-sync-orders-process.ts";
 
 const log = createLogger("li-sync-orders", "shared");
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 
 const LI_API_BASE = "https://api.awsli.com.br/v1";
 

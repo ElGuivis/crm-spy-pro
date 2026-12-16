@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { liFetch } from "../_shared/li-marketing.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 interface LiVariation { id: number; nome: string | null }
 interface LiGrade { id: number; nome: string | null; nome_visivel: string | null }
 

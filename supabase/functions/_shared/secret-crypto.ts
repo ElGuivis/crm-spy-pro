@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 const log = createLogger("secret-crypto", "shared");
 
@@ -8,7 +8,7 @@ const log = createLogger("secret-crypto", "shared");
  * This calls the SECURITY DEFINER function, so the encryption key never leaves the DB.
  */
 export async function decryptSecret(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   ciphertext: string | null
 ): Promise<string | null> {
   if (!ciphertext || ciphertext === "") return null;
@@ -30,7 +30,7 @@ export async function decryptSecret(
  * Returns the ciphertext for storage.
  */
 export async function encryptSecret(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   plaintext: string
 ): Promise<string | null> {
   if (!plaintext || plaintext === "") return null;

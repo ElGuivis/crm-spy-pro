@@ -1,5 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import type { Logger } from "../_shared/correlation.ts";
 import { getValidAccessToken } from './webhook-helpers.ts';
 import { safeParseDate } from '../_shared/bling-sync-helpers.ts';

@@ -1,10 +1,10 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { meTrackingFetch, trackingEventsFrom } from "../_shared/me-tracking-api.ts";
 import { syncStatusToLojaIntegrada } from "../_shared/li-status-sync.ts";
 import { createLogger } from "../_shared/correlation.ts";
 import { ME_API_URL, ME_USER_AGENT, mapStatus, reconcileLojaIntegradaStatus } from "./me-helpers.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 type Log = ReturnType<typeof createLogger>;
 
 export async function updateTracking(

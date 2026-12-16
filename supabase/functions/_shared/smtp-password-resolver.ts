@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { readSmtpPassword } from "./credential-helpers.ts";
 
 /**
@@ -6,7 +6,7 @@ import { readSmtpPassword } from "./credential-helpers.ts";
  * Prefers encrypted column, falls back to plaintext.
  */
 export async function resolveSmtpPassword(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   emailIntegration: Record<string, unknown>
 ): Promise<string> {
   const password = await readSmtpPassword(supabase, emailIntegration);

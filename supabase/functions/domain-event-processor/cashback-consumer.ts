@@ -1,12 +1,12 @@
 // Cashback por pedido: no status gatilho da configuração, o pedido vira um CRÉDITO (cashback_credits). A carência conta da
 // ENTREGA (15/12/2026); enquanto o pedido não chega, a data de liberação usa a compra como piso e a liberação reconfere.
 // O cupom só é criado na liberação (li-cashback, modo credit_id), depois de conferir de novo entrega, cancelamento e exclusão.
-import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { cashbackBase, creditFor, isDeliveredStatus, isReversedStatus, releaseAtFor } from "../_shared/cashback-rules.ts";
 import { isExcluded, orderDeliveredAt } from "../_shared/cashback-credit.ts";
 import type { DomainEvent, LiOrderRow, Outcome } from "./consumers.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 /** Pedido mais velho que isto nao dispara cashback (evita premiar pedidos antigos numa importacao ou reimportacao). */
 export const CASHBACK_MAX_ORDER_AGE_DAYS = 45;

@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { getEmailConfig } from "../_shared/email-sender.ts";
 import { RateLimiter, SmtpSession } from "../_shared/email-sender-pool.ts";
 import { injectPreheader, htmlToText, listUnsubscribeHeaders } from "../_shared/email-prepare.ts";
@@ -8,8 +8,8 @@ import { queueProgress } from "./queue.ts";
 import { getLiAuth, issueCoupons, parseUniqueCoupon, type IssuedCoupon } from "./coupons.ts";
 import { recordTouches, type TouchRow } from "../_shared/contact-policy.ts";
 
-type Supabase = ReturnType<typeof createClient>;
-type Log = { info: (...a: unknown[]) => void; error: (...a: unknown[]) => void };
+type Supabase = SupabaseClient;
+type Log = { info: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void };
 interface QueueRow {
   id: string; tenant_id: string; campaign_id: string;
   recipient_email: string; recipient_name: string | null; recipient_phone: string | null;

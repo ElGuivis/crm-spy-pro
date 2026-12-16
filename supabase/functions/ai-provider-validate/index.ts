@@ -120,7 +120,7 @@ serve(async (req) => {
       tenant_id: effectiveTenantId, provider,
       status: response.status === 429 ? 'degraded' : 'error',
       last_error_code: errorCode, last_error_message: errorMessage.substring(0, 500),
-      last_check_at: now, consecutive_failures: ((creds as Record<string, unknown>)?.consecutive_failures || 0) + 1,
+      last_check_at: now, consecutive_failures: (Number((creds as Record<string, unknown>)?.consecutive_failures) || 0) + 1,
     }, { onConflict: 'tenant_id,provider' });
 
     return new Response(JSON.stringify({ ok: false, error_code: errorCode, error_message: errorMessage }), {

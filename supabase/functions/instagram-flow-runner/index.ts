@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
@@ -199,8 +199,6 @@ Deno.serve(async (req) => {
         }).eq("id", step!.id);
 
         await failRun(supabase, run_id, nodeErrMsg);
-
-        await failRun(supabase, run_id, nodeErr.message);
         break;
       }
     }
@@ -223,7 +221,7 @@ Deno.serve(async (req) => {
   }
 });
 
-async function failRun(supabase: ReturnType<typeof createClient>, runId: string, error: string) {
+async function failRun(supabase: SupabaseClient, runId: string, error: string) {
   await supabase.from("instagram_flow_runs").update({
     status: "failed",
     error_message: error,

@@ -1,6 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { decryptSecret, encryptSecret } from "./secret-crypto.ts";
-import type { BlingConnectionRecord, MelhorEnvioTokenRecord, EmailIntegrationRecord } from "./supabase-types.ts";
+import type { MelhorEnvioTokenRecord, EmailIntegrationRecord } from "./supabase-types.ts";
 
 /**
  * Credential helpers — encrypted-only.
@@ -13,14 +13,14 @@ interface TokenPair {
   refreshToken: string;
 }
 
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 
 /**
  * Read Bling access/refresh tokens from encrypted columns.
  */
 export async function readBlingTokens(
   supabase: ServiceClient,
-  connection: Pick<BlingConnectionRecord, 'access_token_encrypted' | 'refresh_token_encrypted'>
+  connection: { access_token_encrypted: string | null; refresh_token_encrypted: string | null }
 ): Promise<TokenPair | null> {
   if (!connection.access_token_encrypted || !connection.refresh_token_encrypted) {
     return null;

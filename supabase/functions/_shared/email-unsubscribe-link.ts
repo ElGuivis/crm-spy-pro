@@ -2,10 +2,10 @@
 // O descadastro (email-unsubscribe) guarda o token e o registro numa campanha; aqui cada tenant tem, sob demanda, uma campanha de
 // sistema por tipo (email_campaigns.flow_kind = 'system', arquivada e nunca enviada). Quem clicar entra na lista de supressão como
 // em qualquer campanha (e os outros módulos passam a respeitar).
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { listUnsubscribeHeaders } from "./email-prepare.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 export type SystemEmailKind = "birthday" | "cashback" | "cashback_reminder";
 
 const LABEL: Record<SystemEmailKind, string> = { birthday: "Aniversário", cashback: "Cashback", cashback_reminder: "Lembrete de cashback" };

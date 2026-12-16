@@ -56,7 +56,7 @@ function formatPhoneNumber(phone: string): string {
 
 /** Fetch all rows with pagination to bypass the 1000-row limit */
 async function fetchAllRows<T>(
-  query: { range: (from: number, to: number) => Promise<{ data: T[] | null; error: unknown }> },
+  query: { range: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }> },
 ): Promise<T[]> {
   const all: T[] = [];
   let from = 0;
@@ -154,6 +154,7 @@ Deno.serve(async (req) => {
               .from('li_customers')
               .select('id, name, phone, email, raw_json, loja_integrada_customer_id')
               .eq('integration_id', integrationId)
+              .order('id') // páginas sem ordem fixa podem pular ou repetir clientes enquanto a sincronização grava
           );
 
           for (const c of customers) {
@@ -184,6 +185,7 @@ Deno.serve(async (req) => {
               .from('bling_customers')
               .select('id, nome, celular, telefone, email, data_nascimento')
               .eq('integration_id', integrationId)
+              .order('id')
           );
 
           for (const c of customers) {
@@ -233,7 +235,7 @@ Deno.serve(async (req) => {
         let whatsappConfig: WhatsAppConfig | null = null;
         if (config.whatsapp_integration_id && evolutionUrl && evolutionApiKey) {
           const metadata = config.whatsapp_integration?.metadata as Record<string, unknown>;
-          const instanceName = metadata?.instance_name || metadata?.instanceName;
+          const instanceName = String(metadata?.instance_name || metadata?.instanceName || '');
           if (instanceName) {
             whatsappConfig = {
               evolutionApiUrl: evolutionUrl,

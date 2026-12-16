@@ -4,10 +4,10 @@
 //   2. chama a loja com nova tentativa em 429/5xx (ela recusa rajadas) e sorteia outro código se houver colisão;
 //   3. confirma no livro-razão ('issued', id da loja) ou apaga a reserva se a loja recusou.
 // O uso do cupom (pedido e valor) é preenchido depois pelo gatilho de li_orders; o retorno por origem sai de get_coupon_performance.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLiCoupon, randomCouponCode, type CouponSpec } from "./li-coupons.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 export type CouponOrigin = "cashback" | "birthday" | "reactivation" | "email_campaign" | "recovery" | "welcome" | "manual" | "loyalty";
 

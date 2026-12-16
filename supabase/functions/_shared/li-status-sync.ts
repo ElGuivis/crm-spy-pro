@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 import { liAuthHeader } from "./li-auth.ts";
 import { processOrderNotificationsInJob } from "./order-notifications.ts";
@@ -19,7 +19,7 @@ const ME_TO_LI_STATUS: Record<string, { codigo: string; status_name: string }> =
 };
 
 async function notifyStatusChange(
-  supabase: ReturnType<typeof createClient>, order: Record<string, unknown>, statusName: string, tenantId: string, integrationId: string,
+  supabase: SupabaseClient, order: Record<string, unknown>, statusName: string, tenantId: string, integrationId: string,
 ): Promise<void> {
   const raw = (order.raw_json || {}) as { cliente?: Record<string, string>; codigo_rastreio?: string; url_rastreio?: string };
   const cliente = raw.cliente || {};
@@ -51,7 +51,7 @@ interface SyncResult {
 }
 
 export async function syncStatusToLojaIntegrada(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   tenantId: string,
   meStatus: string,
   liOrderId?: string | null,

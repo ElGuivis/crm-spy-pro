@@ -1,15 +1,15 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { liAuthHeader } from "../_shared/li-auth.ts";
 import { LiApiError, deleteNewsletterEmail, getAutomationConfig, listAutomations, optOutAutomation, subscribeNewsletter, type LiAutomation } from "../_shared/li-marketing.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 interface Job { id: string; tenant_id: string; integration_id: string; kind: string; payload: { email?: string; name?: string }; attempts: number }
 
 const MAX_ATTEMPTS = 6;
 const BATCH = 40;
 
 /** Fila de chamadas para a loja (descadastro em duas vias). Cada item tem até 6 tentativas, com espera crescente. */
-export async function runOutbox(supabase: Supabase, log: { info: (...a: unknown[]) => void; error: (...a: unknown[]) => void }) {
+export async function runOutbox(supabase: Supabase, log: { info: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void }) {
   // aproveita a rodada de 5 min: reservas de cupom esquecidas (queda no meio da emissão) viram emitidas ou somem
   await supabase.rpc("cleanup_pending_coupons");
   await supabase.rpc("cleanup_public_rate_limits"); // janelas de limite de taxa com mais de 1 dia

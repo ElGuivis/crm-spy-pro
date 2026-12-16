@@ -31,7 +31,7 @@ export function formatPhoneNumber(phone: string): string {
 
 /** Fetch all rows with pagination to bypass the 1000-row limit */
 export async function fetchAllRows<T>(
-  query: { range: (from: number, to: number) => Promise<{ data: T[] | null; error: unknown }> },
+  query: { range: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }> },
 ): Promise<T[]> {
   const all: T[] = [];
   let from = 0;

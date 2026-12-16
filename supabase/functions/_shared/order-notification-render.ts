@@ -1,8 +1,8 @@
 // Notificação de status do pedido: comparação de status, montagem do texto e código de rastreio.
 // Puro (sem consultar o banco) exceto `lookupTracking`; o enfileiramento fica em order-notifications.ts.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 /** Compara status sem depender de acento, caixa ou espaço duplo ("Pedido em separação" = "pedido em separacao"). */
 export const normStatus = (s: string | null | undefined): string =>

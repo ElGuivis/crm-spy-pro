@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { requireUserAuth } from "../_shared/auth-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
@@ -20,7 +20,7 @@ async function listGroups(auth: string): Promise<LiGroup[]> {
   return out;
 }
 
-async function members(supabase: ReturnType<typeof createClient>, tenantId: string, audienceId: string): Promise<Member[]> {
+async function members(supabase: SupabaseClient, tenantId: string, audienceId: string): Promise<Member[]> {
   const { data, error } = await supabase.rpc("get_rfm_audience_li_customers", { p_tenant_id: tenantId, p_audience_id: audienceId });
   if (error) throw error;
   return (data ?? []) as Member[];

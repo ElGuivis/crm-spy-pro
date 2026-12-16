@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { resolveInstagramAccessToken } from "../_shared/ig-token-resolver.ts";
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
@@ -96,7 +96,7 @@ serve(async (req) => {
 });
 
 async function processConversation(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   channel: IgChannel,
   conv: Record<string, unknown>,
   accessToken: string,
@@ -256,7 +256,7 @@ async function processConversation(
 }
 
 async function sendAutoDmIfConfigured(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   channel: IgChannel,
   contactId: string,
   threadId: string,

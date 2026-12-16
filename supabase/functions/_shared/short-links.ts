@@ -1,6 +1,6 @@
-import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"; // sem 0/o/1/i/l
 

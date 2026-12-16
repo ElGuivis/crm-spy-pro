@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { normalizeEmail, chunkArray } from "./audience-resolvers.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 export const SUPPRESSION_REASONS = ["unsubscribed", "bounced", "complained", "invalid", "blocked"] as const;
 

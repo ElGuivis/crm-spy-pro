@@ -9,7 +9,7 @@
  *  - Rate limit: 40 req / hora pra produtos novos, 2/s média, retorna 429.
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { decryptSecret } from "./secret-crypto.ts";
 import { createLogger } from "./correlation.ts";
 
@@ -23,7 +23,7 @@ export const NUVEMSHOP_USER_AGENT = Deno.env.get("NUVEMSHOP_USER_AGENT") || "CRM
 export const NUVEMSHOP_PAGE_SIZE = 200;
 export const NUVEMSHOP_API_HOST = Deno.env.get("NUVEMSHOP_API_HOST") || "https://api.tiendanube.com";
 
-export type ServiceClient = ReturnType<typeof createClient>;
+export type ServiceClient = SupabaseClient;
 
 export interface NuvemshopConnection {
   id: string;

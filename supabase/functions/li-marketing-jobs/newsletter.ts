@@ -1,6 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 const BASE = "https://api.awsli.com.br";
 const PAGE = 100;            // a API recusa páginas maiores
 const PAGES_PER_RUN = 45;    // a loja limita 100 chamadas/min: deixa folga para os outros jobs
@@ -26,7 +26,7 @@ async function page(auth: string, limit: number, offset: number): Promise<{ tota
  *  - depois: quem aparece de novo ganha um registro "welcome" (série de boas-vindas, se estiver ligada);
  *  - quem some em 2 varreduras seguidas saiu da newsletter da loja: entra na nossa lista de supressão.
  */
-export async function runNewsletter(supabase: Supabase, integ: { id: string; tenant_id: string }, auth: string, log: { info: (...a: unknown[]) => void }) {
+export async function runNewsletter(supabase: Supabase, integ: { id: string; tenant_id: string }, auth: string, log: { info: (msg: string, ...a: unknown[]) => void }) {
   await supabase.from("li_newsletter_scan_state").upsert({ integration_id: integ.id, tenant_id: integ.tenant_id }, { onConflict: "integration_id", ignoreDuplicates: true });
   const { data: st0 } = await supabase.from("li_newsletter_scan_state").select("*").eq("integration_id", integ.id).single();
   const state = st0 as ScanState;

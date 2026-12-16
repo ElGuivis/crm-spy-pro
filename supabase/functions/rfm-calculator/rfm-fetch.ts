@@ -32,7 +32,7 @@ export async function fetchByIds<T = Record<string, unknown>>(
 export async function fetchLiCategoryNames(
   supabase: any,
   integrationId: string,
-  log: { warn: (...a: unknown[]) => void },
+  log: { warn: (msg: string, ...a: unknown[]) => void },
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>()
   try {

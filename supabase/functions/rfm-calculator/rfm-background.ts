@@ -1,5 +1,5 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
-type ServiceClient = ReturnType<typeof createClient>;
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
+type ServiceClient = SupabaseClient;
 import { scoreRecency, scoreFrequency, scoreMonetary, determineSegment } from './rfm-scoring.ts'
 import { fetchByIds, fetchLiCategoryNames } from './rfm-fetch.ts'
 import { loadPreviousDay } from './rfm-history.ts'
@@ -10,7 +10,7 @@ function liCustomerKey(rawJson: unknown): string | null {
   return cliente?.id ? `li_${Math.round(Number(cliente.id))}` : null
 }
 
-type Log = { info: (...a: unknown[]) => void; warn: (...a: unknown[]) => void; error: (...a: unknown[]) => void };
+type Log = { info: (msg: string, ...a: unknown[]) => void; warn: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void };
 
 export interface CategoryCustomerMetrics {
   customer_id: string

@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { listWaitlist } from "../_shared/li-marketing.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 30;
 const KEEP_DAYS = 120;

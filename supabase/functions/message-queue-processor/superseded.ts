@@ -1,13 +1,13 @@
 // Aviso de pedido NÃO concluído (cancelado, aguardando pagamento, recusado) e o lembrete dele ("quer que eu monte de novo?"):
 // vale só para a última tentativa da pessoa. Auditoria de 15/12/2026: 39 de 91 desses avisos foram para quem já tinha pago outro
 // pedido minutos depois (cartão recusado e pago em seguida) ou repetiram a cada tentativa recusada (3 avisos + 3 lembretes).
-import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { brPhoneVariants } from "../_shared/br-phone.ts";
 import { isNotConcludedStatus, isSaleStatus } from "../_shared/order-status.ts";
 
 export { isNotConcludedStatus, isSaleStatus };
 
-type Sb = ReturnType<typeof createClient>;
+type Sb = SupabaseClient;
 
 /** Espera depois de o pedido entrar antes de avisar que ele não foi concluído (o cliente costuma tentar de novo ou pagar). */
 export const NOT_CONCLUDED_GRACE_MIN = 15;

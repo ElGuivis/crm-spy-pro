@@ -196,7 +196,7 @@ serve(async (req) => {
     const newState = { ...state };
 
     const menuButtons: Array<{ id: string; text: string; action: string; response?: string }> =
-      (agent?.interactive_buttons as Array<{ id: string; text: string; action: string; response?: string }>) || [
+      (agent?.interactive_buttons as unknown as Array<{ id: string; text: string; action: string; response?: string }> | null) || [
         { id: 'track', text: '📦 Rastrear pedido', action: 'order_lookup' },
         { id: 'wholesale', text: '🏪 Atacado', action: 'respond', response: '🏪 Para atacado, informe:\n1. Nome da empresa\n2. CNPJ\n3. Produtos de interesse' },
         { id: 'human', text: '👤 Falar com atendente', action: 'transfer_human' },

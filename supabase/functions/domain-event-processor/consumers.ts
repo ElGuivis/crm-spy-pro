@@ -1,6 +1,6 @@
-import type { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 
 export interface DomainEvent {
   id: string; tenant_id: string; event_type: string; ref_id: string;

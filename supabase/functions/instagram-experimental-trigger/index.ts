@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
@@ -149,7 +149,7 @@ Deno.serve(async (req) => {
 
       if (!contact?.igsid) throw new Error("Contact IGSID not found");
 
-      let sendResult = { ok: false, error: "No send method configured" };
+      let sendResult: { ok: boolean; error?: string; messageId?: string } = { ok: false, error: "No send method configured" };
 
       if (config.flow_id) {
         // Flow-based: get or create thread, dispatch flow
@@ -295,7 +295,7 @@ Deno.serve(async (req) => {
  * Get or create thread for a contact. New followers may not have a thread yet.
  */
 async function getOrCreateThread(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   channelId: string,
   contactId: string,
   tenantId: string,

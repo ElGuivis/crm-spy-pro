@@ -1,14 +1,24 @@
 import { fetchAllRows, type InactiveCustomer } from "./helpers.ts";
 import { customerKey } from "./state.ts";
 import { isSaleStatus } from "../_shared/order-status.ts";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+
+type LiRawCliente = { id?: number | string; nome?: string; email?: string; telefone_celular?: string; telefone_principal?: string };
+type LiOrderRow = {
+  customer_id: string | null; created_at_remote: string; status_name: string | null;
+  raw_json: { cliente?: LiRawCliente | string | null } | string | null;
+};
+type BlingOrderRow = {
+  cliente_nome: string | null; cliente_telefone: string | null; cliente_email: string | null;
+  data_criacao: string; situacao_nome: string | null;
+};
 
 /**
  * Clientes cujo último pedido (depois da ativação da regra) é mais antigo que o corte.
  * Loja Integrada: dados do cliente vêm de li_customers, com raw_json do pedido como reserva.
  */
 export async function findInactiveCustomers(
-  // deno-lint-ignore no-explicit-any
-  supabase: any,
+  supabase: SupabaseClient,
   storeType: string,
   integrationId: string,
   activatedAt: string,
@@ -22,14 +32,14 @@ export async function findInactiveCustomers(
     // Customer data is inside raw_json->'cliente', or we join with li_customers.
     // Strategy: fetch orders with raw_json->cliente fields via li_customers join by customer_id.
     // só pedido que virou venda conta como compra (tentativa cancelada/não paga não é cliente nem adia a contagem de inatividade)
-    const orders = (await fetchAllRows(
+    const orders = (await fetchAllRows<LiOrderRow>(
       supabase
         .from('li_orders')
         .select('customer_id, created_at_remote, raw_json, status_name')
         .eq('integration_id', integrationId)
         .gte('created_at_remote', activatedAt)
         .order('created_at_remote', { ascending: false })
-    )).filter((o) => isSaleStatus(o.status_name as string | null));
+    )).filter((o) => isSaleStatus(o.status_name));
 
     if (orders.length > 0) {
       // Extract unique customer_ids to batch-fetch customer details
@@ -69,9 +79,9 @@ export async function findInactiveCustomers(
         let custInfo = o.customer_id ? customerMap.get(String(o.customer_id)) : null;
 
         if (!custInfo && o.raw_json) {
-          const rawJson = typeof o.raw_json === 'string' ? JSON.parse(o.raw_json) : o.raw_json;
+          const rawJson = (typeof o.raw_json === 'string' ? JSON.parse(o.raw_json) : o.raw_json) as Exclude<LiOrderRow['raw_json'], string>;
           const cliente = rawJson?.cliente;
-          if (cliente) {
+          if (cliente && typeof cliente === 'object') {
             custInfo = {
               name: cliente.nome || 'Cliente',
               phone: cliente.telefone_celular || cliente.telefone_principal || null,
@@ -117,7 +127,7 @@ export async function findInactiveCustomers(
       }
     }
   } else if (storeType === 'bling') {
-    const orders = (await fetchAllRows(
+    const orders = (await fetchAllRows<BlingOrderRow>(
       supabase
         .from('bling_orders')
         .select('cliente_nome, cliente_telefone, cliente_email, data_criacao, situacao_nome')

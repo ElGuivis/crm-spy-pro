@@ -13,7 +13,7 @@
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { PRIMARY_FRONTEND_URL, isAllowedRedirectUrl } from "../_shared/frontend-config.ts";
 import { getCorrelationId, createLogger, type Logger } from "../_shared/correlation.ts";
@@ -225,7 +225,7 @@ serve(async (req) => {
 });
 
 async function registerWebhooks(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   integrationId: string,
   storeId: number,
   accessToken: string,

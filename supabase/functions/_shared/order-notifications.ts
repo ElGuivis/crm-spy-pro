@@ -1,14 +1,14 @@
 // Notificação de status do pedido (WhatsApp/e-mail): chamada quando um pedido entra ou muda de status.
 // Regras de segurança: cada (regra, pedido, canal) é reservado no banco ANTES de enfileirar (índice único), então duas execuções
 // ao mesmo tempo nunca mandam duas vezes; destinatário bloqueado/suprimido não recebe; rastreio ausente espera em vez de sair "N/A".
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 import { isNotConcludedStatus } from "./order-status.ts";
 import { canContact, normEmail, normPhone } from "./contact-policy.ts";
 import { lookupTracking, normStatus, paymentCode, renderTemplate, shippingAndPayment, trackingFromOrder, usesTracking, type RenderVars } from "./order-notification-render.ts";
 
 const log = createLogger("order-notifications", "shared");
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 type Row = Record<string, unknown>;
 
 /** Pedido NOVO (chegou agora no banco) mais velho que isto não notifica (evita disparo em massa ao reimportar). */

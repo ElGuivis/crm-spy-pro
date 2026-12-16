@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { requireInternalAuth } from "../_shared/auth-guard.ts";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
@@ -19,7 +19,7 @@ async function callMeta(path: string, token: string): Promise<unknown> {
 }
 
 async function syncChannel(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   channel: { id: string; tenant_id: string; ig_user_id: string; access_token_encrypted: string },
   log: ReturnType<typeof createLogger>,
   debug = false,

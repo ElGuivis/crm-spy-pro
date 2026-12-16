@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { requireUserAuth } from "../_shared/auth-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
@@ -8,7 +8,7 @@ import {
   type FlowKind, type LiAutomation,
 } from "../_shared/li-marketing.ts";
 
-type Supabase = ReturnType<typeof createClient>;
+type Supabase = SupabaseClient;
 interface NativeState { kind: FlowKind; on: boolean; automationId: number | null; title: string | null; delays: number[] }
 
 /** Estado real das 3 automações nativas lido da loja: "ligada" = aparece na lista de automações ativas. */

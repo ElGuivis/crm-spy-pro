@@ -1,8 +1,8 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 import { requireUserAuth } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
-import { ensureBlingToken } from "../_shared/bling-token-refresh.ts";
+import { ensureBlingToken, type BlingTokenConnection } from "../_shared/bling-token-refresh.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 
@@ -11,7 +11,7 @@ const log = createLogger("get-store-statuses", "shared"); // usado pelas funcoes
 const BLING_API_BASE = 'https://api.bling.com.br/Api/v3';
 const CACHE_TTL_HOURS = 24;
 
-async function ensureValidToken(supabase: ServiceClient, connection: Record<string, unknown>): Promise<string> {
+async function ensureValidToken(supabase: ServiceClient, connection: BlingTokenConnection): Promise<string> {
   return ensureBlingToken(supabase, connection, '[get-store-statuses]');
 }
 
@@ -41,8 +41,8 @@ async function fetchAndCacheBlingSituacoes(
     // 2. Find "Vendas" module (ID 98 is typically Vendas in Bling)
     const moduloVendas = modulos.find((m: Record<string, unknown>) => 
       m.id === 98 || 
-      m.nome?.toLowerCase().includes('venda') || 
-      m.descricao?.toLowerCase().includes('venda')
+      String(m.nome ?? '').toLowerCase().includes('venda') || 
+      String(m.descricao ?? '').toLowerCase().includes('venda')
     );
 
     if (!moduloVendas) {

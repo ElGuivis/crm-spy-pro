@@ -2,24 +2,36 @@
  * Loja Integrada — processOrder: upsert one order with customer, items, cashback, notifications.
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 import { processOrderNotificationsInJob } from "./li-sync-carts.ts";
 
 const log = createLogger("li-sync-orders", "shared");
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 
 const LI_API_BASE = "https://api.awsli.com.br/v1";
 
+/** Campos do pedido da API da loja usados aqui (o pedido inteiro segue em raw_json). */
+type LiCliente = { id?: number | string; nome?: string; email?: string; telefone_celular?: string; telefone_principal?: string; cpf?: string; cnpj?: string };
+type LiOrderFields = {
+  id?: number; numero?: number | string;
+  cliente?: LiCliente | string | number | null;
+  situacao?: { id?: number; nome?: string } | null;
+  endereco_entrega?: { cep?: string; endereco?: string; numero?: string; bairro?: string; cidade?: string; estado?: string } | null;
+  valor_subtotal?: string | number; valor_desconto?: string | number; valor_envio?: string | number; valor_total?: string | number;
+  data_criacao?: string; data_modificacao?: string;
+};
+
 export async function processOrder(
   supabase: ServiceClient,
-  order: Record<string, unknown>,
+  orderIn: Record<string, unknown>,
   tenantId: string | null,
   supabaseUrl: string,
   supabaseKey: string,
   authHeader: string,
   integrationId?: string | null
 ) {
+  const order = orderIn as Record<string, unknown> & LiOrderFields;
   let clienteId = null;
   let clienteNome = null;
   let clienteEmail = null;
@@ -30,7 +42,7 @@ export async function processOrder(
     log.info(`[DEBUG] Order ${order.numero} cliente field:`, JSON.stringify(order.cliente));
 
     if (typeof order.cliente === "object" && order.cliente !== null) {
-      clienteId = order.cliente.id ? parseInt(order.cliente.id) : null;
+      clienteId = order.cliente.id ? parseInt(String(order.cliente.id)) : null;
       clienteNome = order.cliente.nome || null;
       clienteEmail = order.cliente.email || null;
       clienteTelefone = order.cliente.telefone_celular || order.cliente.telefone_principal || null;
@@ -155,10 +167,10 @@ export async function processOrder(
       status_name: order.situacao?.nome || null,
       customer_id: clienteId ? String(clienteId) : null,
       totals_json: {
-        subtotal: order.valor_subtotal ? parseFloat(order.valor_subtotal) : null,
-        discount: order.valor_desconto ? parseFloat(order.valor_desconto) : null,
-        shipping: order.valor_envio ? parseFloat(order.valor_envio) : null,
-        total: order.valor_total ? parseFloat(order.valor_total) : null,
+        subtotal: order.valor_subtotal ? parseFloat(String(order.valor_subtotal)) : null,
+        discount: order.valor_desconto ? parseFloat(String(order.valor_desconto)) : null,
+        shipping: order.valor_envio ? parseFloat(String(order.valor_envio)) : null,
+        total: order.valor_total ? parseFloat(String(order.valor_total)) : null,
       },
       payment_json: {
         forma_pagamento: formaPagamento, tipo: pagamentoTipo, parcelas: pagamentoParcelas,
@@ -193,8 +205,8 @@ export async function processOrder(
         order_id: orderData.id, tenant_id: tenantId,
         loja_integrada_product_id: productId,
         name: item.nome || "Item", sku: item.sku || null,
-        qty: parseInt(item.quantidade) || 1,
-        price: parseFloat(item.preco_venda || item.preco_cheio) || 0,
+        qty: parseInt(String(item.quantidade)) || 1,
+        price: parseFloat(String(item.preco_venda || item.preco_cheio)) || 0,
         raw_json: item,
       };
     });
@@ -202,6 +214,7 @@ export async function processOrder(
   }
 
   const situacaoNome = order.situacao?.nome || "";
+  const clienteObj = typeof order.cliente === "object" ? order.cliente : null;
 
   // cashback, recuperação e atribuição reagem ao evento 'order_ingested' (gatilho em li_orders → domain-event-processor)
 
@@ -213,11 +226,12 @@ export async function processOrder(
       {
         ...orderData,
         numero: order.numero,
-        cliente_nome: order.cliente?.nome || "Cliente",
-        cliente_telefone: order.cliente?.telefone_celular || order.cliente?.telefone_principal || "",
-        cliente_email: order.cliente?.email || "",
+        // cliente pode vir só como endereço (string): aí vale o que foi lido da API acima
+        cliente_nome: clienteObj?.nome || clienteNome || "Cliente",
+        cliente_telefone: clienteObj?.telefone_celular || clienteObj?.telefone_principal || clienteTelefone || "",
+        cliente_email: clienteObj?.email || clienteEmail || "",
         codigo_rastreio: "", url_rastreio: "",
-        valor_total: order.valor_total ? parseFloat(order.valor_total) : 0,
+        valor_total: order.valor_total ? parseFloat(String(order.valor_total)) : 0,
         li_id: order.id,
       },
       situacaoNome, tenantId, integrationId,

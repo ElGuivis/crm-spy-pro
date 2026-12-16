@@ -1,5 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-type ServiceClient = ReturnType<typeof createClient>;
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+type ServiceClient = SupabaseClient;
 
 declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
 import { liAuthHeader } from "../_shared/li-auth.ts";
@@ -7,6 +7,7 @@ import { timingSafeEqual } from "../_shared/timing-safe.ts";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { processOrderNotificationsInJob } from "../_shared/order-notifications.ts";
+import { fetchLiStock } from "../_shared/li-product-stock.ts";
 
 const LI_API_BASE = 'https://api.awsli.com.br/v1';
 // logger de módulo: as funções de processamento (processOrder etc.) rodam fora do handler e também registram
@@ -85,7 +86,7 @@ Deno.serve(async (req) => {
   let resourceType = 'unknown';
   let resourceId = String(payload.id || '');
 
-  const tipo = (payload.tipo || '').toLowerCase();
+  const tipo = String(payload.tipo || '').toLowerCase();
   if (tipo.includes('pedido') || payload.numero !== undefined) {
     eventType = 'order';
     resourceType = 'order';
@@ -266,8 +267,8 @@ async function processOrder(
       product_id: productMatch ? parseInt(productMatch[1]) : null,
       sku: item.sku || null,
       name: item.nome || 'Item',
-      qty: parseInt(item.quantidade) || 1,
-      price: parseFloat(item.preco_venda || item.preco_cheio) || 0,
+      qty: parseInt(String(item.quantidade)) || 1,
+      price: parseFloat(String(item.preco_venda || item.preco_cheio)) || 0,
     };
   });
 
@@ -346,6 +347,8 @@ async function processProduct(
   });
   if (!response.ok) throw new Error(`API error fetching product ${productId}: ${response.status}`);
   const product = await response.json();
+  // estoque pela API de estoque (o produto não tem `estoque`: lia esse campo e gravava 0 em todo produto com estoque controlado)
+  const { stock, managed } = await fetchLiStock(authHeader, product.id, product);
 
   await supabase.from('li_products').upsert({
     integration_id: integrationId, tenant_id: tenantId,
@@ -355,8 +358,8 @@ async function processProduct(
     price: parseFloat(product.preco_cheio) || null,
     promotional_price: parseFloat(product.preco_promocional) || null,
     cost_price: parseFloat(product.preco_custo) || null,
-    stock: product.estoque_gerenciado ? (parseInt(product.estoque) || 0) : null,
-    stock_managed: product.estoque_gerenciado || false,
+    stock,
+    stock_managed: managed,
     active: product.ativo !== false,
     variations_json: product.variacoes || null,
     image_url: product.imagem_principal?.grande || product.imagem_principal?.media || null,

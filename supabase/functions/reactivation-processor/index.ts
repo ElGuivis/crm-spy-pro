@@ -96,7 +96,7 @@ Deno.serve(async (req) => {
         // Fallback to legacy single message if no steps configured
         const steps = (cycleSteps && cycleSteps.length > 0)
           ? cycleSteps
-          : [{ step_number: 1, delay_days: 0, message_template: config.message_template || '', is_active: true }];
+          : [{ step_number: 1, delay_days: 0, message_template: config.message_template || '', is_active: true, use_custom_coupon: false, coupon_discount_percent: null, coupon_duration_days: null }];
         
         const totalSteps = steps.length;
 
@@ -136,7 +136,7 @@ Deno.serve(async (req) => {
 
         // Histórico da configuração (todas as situações), agrupado por pessoa
         const history = await fetchAllRows(
-          supabase.from('reactivation_executions').select('customer_key, created_at, cycle_step, last_order_date, status, attempt_no').eq('config_id', config.id)
+          supabase.from('reactivation_executions').select('customer_key, created_at, cycle_step, last_order_date, status, attempt_no').eq('config_id', config.id).order('created_at')
         ) as (ExecRow & { customer_key: string | null })[];
         const rowsByKey = new Map<string, ExecRow[]>();
         for (const r of history) {

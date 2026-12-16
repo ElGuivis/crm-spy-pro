@@ -1,7 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
 
-type ServiceClient = ReturnType<typeof createClient>;
+type ServiceClient = SupabaseClient;
 const log = createLogger("li-sync", "bg");
 
 // A API atual só tem webhook de pedido e de produto (o de cliente deixou de existir; clientes chegam junto com o pedido).

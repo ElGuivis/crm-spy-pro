@@ -97,10 +97,10 @@ export async function handleSyncShipments(opts: SyncShipmentsOpts): Promise<Resp
     .limit(1)
     .maybeSingle();
 
-  let job = activeJob;
+  let job: NonNullable<typeof activeJob>;
   let currentPage = 1;
 
-  if (!job) {
+  if (!activeJob) {
     const { data: newJob, error: jobError } = await supabase
       .from("me_sync_jobs")
       .insert({
@@ -117,15 +117,16 @@ export async function handleSyncShipments(opts: SyncShipmentsOpts): Promise<Resp
       .select()
       .single();
 
-    if (jobError) {
+    if (jobError || !newJob) {
       log.error(`[melhor-envio] Erro ao criar job:`, jobError);
       throw new Error("Erro ao criar job de sincronização");
     }
     job = newJob;
     log.info(`[melhor-envio] Novo job criado: ${job.id}`);
   } else {
+    job = activeJob;
     currentPage = (job.current_page || 1);
-    const phase = (job as Record<string, unknown>).cursor_data?.phase || 0;
+    const phase = ((job as Record<string, unknown>).cursor_data as { phase?: number } | null)?.phase || 0;
     log.info(`[melhor-envio] Continuando job ${job.id} da página ${currentPage}${phase > 0 ? ` (fase ${phase})` : ""}`);
     await supabase
       .from("me_sync_jobs")
