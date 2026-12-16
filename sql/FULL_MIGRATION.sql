@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9IO6aE7XHaaqF9r5IDfQ6Zof2lVg2zW6OsjgpsFFrVBKzWhUNnI2H6MlVTWfKSn
+\restrict LzTo4y9zpNNHQZRPSH4ScH1U28Jp6Js82gOriSevi4Y1cXQRqvSB2KIfnebzsnl
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -872,6 +872,43 @@ CREATE FUNCTION public.claim_scheduled_bulk_replies(_campaign_id uuid, _limit in
    WHERE cc.id = picked.id AND bc.id = cc.campaign_id
   RETURNING cc.id, cc.tenant_id, cc.name, cc.variables, bc.reply_message,
             cc.reply_integration_id, cc.reply_phone, cc.reply_conversation_id
+$$;
+
+
+--
+-- Name: claim_whatsapp_send_slot(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.claim_whatsapp_send_slot(p_instance text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_now  timestamptz := clock_timestamp();
+  v_row  public.whatsapp_send_pace%ROWTYPE;
+  v_warm timestamptz;
+  v_gap  double precision;
+BEGIN
+  IF coalesce(p_instance, '') = '' THEN RETURN true; END IF;
+
+  INSERT INTO public.whatsapp_send_pace (instance_name, next_slot_at) VALUES (p_instance, v_now)
+  ON CONFLICT (instance_name) DO NOTHING;
+  -- trava a linha: duas automações ao mesmo tempo no mesmo número, só uma leva a vez
+  SELECT * INTO v_row FROM public.whatsapp_send_pace WHERE instance_name = p_instance FOR UPDATE;
+  IF v_row.next_slot_at > v_now THEN RETURN false; END IF;
+
+  v_warm := v_row.warm_until;
+  IF v_row.last_sent_at IS NULL OR v_row.last_sent_at < v_now - interval '3 hours' THEN
+    v_warm := greatest(coalesce(v_warm, v_now), v_now + interval '30 minutes');
+  END IF;
+  -- intervalo com variação de ±20% (não sai em cadência fixa)
+  v_gap := (CASE WHEN v_warm > v_now THEN 90 ELSE 30 END) * (0.8 + random() * 0.4);
+
+  UPDATE public.whatsapp_send_pace
+     SET next_slot_at = v_now + make_interval(secs => v_gap), last_sent_at = v_now, warm_until = v_warm, updated_at = v_now
+   WHERE instance_name = p_instance;
+  RETURN true;
+END;
 $$;
 
 
@@ -6826,6 +6863,31 @@ $$;
 
 
 --
+-- Name: whatsapp_pace_on_reconnect(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.whatsapp_pace_on_reconnect() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_inst text := coalesce(NEW.metadata->>'instanceName', NEW.metadata->>'instance_name');
+BEGIN
+  IF NEW.type = 'evolution_whatsapp' AND NEW.status = 'connected' AND OLD.status IS DISTINCT FROM 'connected' AND coalesce(v_inst, '') <> '' THEN
+    INSERT INTO public.whatsapp_send_pace (instance_name, next_slot_at, warm_until)
+    VALUES (v_inst, now() + interval '2 minutes', now() + interval '2 hours')
+    ON CONFLICT (instance_name) DO UPDATE
+      SET next_slot_at = greatest(public.whatsapp_send_pace.next_slot_at, EXCLUDED.next_slot_at),
+          warm_until = EXCLUDED.warm_until, updated_at = now();
+  END IF;
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+  RETURN NEW; -- nunca impede a gravação da integração
+END;
+$$;
+
+
+--
 -- Name: abandonment_flow_sends; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -11927,6 +11989,19 @@ CREATE TABLE public.whatsapp_health_alerts (
 
 
 --
+-- Name: whatsapp_send_pace; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.whatsapp_send_pace (
+    instance_name text NOT NULL,
+    next_slot_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_sent_at timestamp with time zone,
+    warm_until timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: abandonment_flow_sends abandonment_flow_sends_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14500,6 +14575,14 @@ ALTER TABLE ONLY public.whatsapp_channels
 
 ALTER TABLE ONLY public.whatsapp_health_alerts
     ADD CONSTRAINT whatsapp_health_alerts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: whatsapp_send_pace whatsapp_send_pace_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.whatsapp_send_pace
+    ADD CONSTRAINT whatsapp_send_pace_pkey PRIMARY KEY (instance_name);
 
 
 --
@@ -17391,6 +17474,13 @@ CREATE TRIGGER trg_set_coupon_origin BEFORE INSERT ON public.generated_coupons F
 --
 
 CREATE TRIGGER trg_set_first_response_at AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.set_first_response_at();
+
+
+--
+-- Name: integrations trg_whatsapp_pace_on_reconnect; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_whatsapp_pace_on_reconnect AFTER UPDATE OF status ON public.integrations FOR EACH ROW EXECUTE FUNCTION public.whatsapp_pace_on_reconnect();
 
 
 --
@@ -25745,8 +25835,14 @@ ALTER TABLE public.whatsapp_channels ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.whatsapp_health_alerts ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: whatsapp_send_pace; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.whatsapp_send_pace ENABLE ROW LEVEL SECURITY;
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9IO6aE7XHaaqF9r5IDfQ6Zof2lVg2zW6OsjgpsFFrVBKzWhUNnI2H6MlVTWfKSn
+\unrestrict LzTo4y9zpNNHQZRPSH4ScH1U28Jp6Js82gOriSevi4Y1cXQRqvSB2KIfnebzsnl
 

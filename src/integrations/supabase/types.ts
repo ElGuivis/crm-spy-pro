@@ -14326,6 +14326,30 @@ export type Database = {
           },
         ]
       }
+      whatsapp_send_pace: {
+        Row: {
+          instance_name: string
+          last_sent_at: string | null
+          next_slot_at: string
+          updated_at: string
+          warm_until: string | null
+        }
+        Insert: {
+          instance_name: string
+          last_sent_at?: string | null
+          next_slot_at?: string
+          updated_at?: string
+          warm_until?: string | null
+        }
+        Update: {
+          instance_name?: string
+          last_sent_at?: string | null
+          next_slot_at?: string
+          updated_at?: string
+          warm_until?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       customer_rfm_latest: {
@@ -14699,6 +14723,10 @@ export type Database = {
           tenant_id: string
           variables: Json
         }[]
+      }
+      claim_whatsapp_send_slot: {
+        Args: { p_instance: string }
+        Returns: boolean
       }
       cleanup_customer_touches: { Args: never; Returns: number }
       cleanup_domain_events: { Args: never; Returns: number }
