@@ -13,6 +13,7 @@ import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outb
 import { findInactiveCustomers } from "./inactive-customers.ts";
 import { brtDateAfter, brtDayStartIso, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
+import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
@@ -181,6 +182,9 @@ Deno.serve(async (req) => {
           // regra única de contato: telefone bloqueado => não gera cupom (a pessoa continua elegível nas próximas rodadas)
           const rule = await canContact(supabase, tenantId, { phone: customer.phone, email: customer.email }, 'reactivation');
           if (!rule.ok) { log.info(`[REACTIVATION] ${customer.name}: pulado pelas regras de contato (${rule.reason})`); continue; }
+
+          // ritmo por número (todas as automações somadas): sem a vez, para esta rodada antes de reservar (o cliente segue elegível)
+          if (!(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName))) { log.info(`[REACTIVATION] ${PACED_NOTE}: próxima rodada`); break; }
 
           // RESERVA antes de qualquer cupom ou envio: o índice único (config, pessoa, compra, tentativa) impede que duas execuções
           // mandem a mesma mensagem; se o processo cair no meio, a reserva fica e o cliente NÃO recebe de novo.

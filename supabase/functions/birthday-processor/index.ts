@@ -11,6 +11,7 @@ import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { brtParts, brtDateAfter, brtDayStartIso, birthMonthDay, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
+import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
 import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { buildBirthdaySpec, birthdayVars, fillBirthday } from "../_shared/birthday-coupon.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
@@ -293,6 +294,12 @@ Deno.serve(async (req) => {
             if ((dEmail || dWa) && (!dEmail || emailBlocked) && (!dWa || waBlocked)) {
               log.info(`[BIRTHDAY] ${customer.name}: todos os canais bloqueados pelas regras de contato, pulando`);
               continue;
+            }
+
+            // ritmo por número (todas as automações somadas): sem a vez, para esta rodada antes de reservar (volta em 10 min)
+            if (whatsappConfig && customer.phone && !waBlocked && !(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName))) {
+              log.info(`[BIRTHDAY] ${PACED_NOTE}: próxima rodada`);
+              break;
             }
 
             // Reserva ANTES de gerar cupom e enviar: o índice único (loja, dia, pessoa) garante no máximo uma mensagem por dia,

@@ -10,6 +10,7 @@ import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger, type Logger } from "../_shared/correlation.ts";
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { sendWhatsAppMessage as sharedSendWhatsApp, type WhatsAppConfig } from "../_shared/whatsapp-sender.ts";
+import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
 import { sendEmail as sharedSendEmail, getEmailConfig } from "../_shared/email-sender.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import type { CashbackPayload } from "./types.ts";
@@ -392,8 +393,11 @@ Deno.serve(async (req) => {
       if (whatsappIntegration?.metadata) {
         const metadata = whatsappIntegration.metadata as Record<string, unknown>;
         const instanceName = (metadata.instanceName || metadata.instance_name) as string;
-        
-        if (instanceName) {
+        // ritmo por número: sem a vez agora, a mensagem vai para a fila (message_queue), que também respeita o ritmo
+        const hasTurn = !!instanceName && await claimWhatsAppSlot(supabase, instanceName);
+        if (instanceName && !hasTurn) whatsappError = PACED_NOTE;
+
+        if (hasTurn) {
           const messageTemplate = config.message_template || 'Olá {{cliente_nome}}! 🎉 Obrigado pela sua compra! Use o cupom {{cupom}} e ganhe {{valor_cupom}} de desconto na próxima compra. Válido até {{validade}}.';
           
           const formattedMessage = messageTemplate

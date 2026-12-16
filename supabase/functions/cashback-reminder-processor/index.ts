@@ -8,6 +8,7 @@ import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { sendWhatsAppMessage as sharedSendWhatsApp, type WhatsAppConfig } from "../_shared/whatsapp-sender.ts";
+import { claimWhatsAppSlot } from "../_shared/whatsapp-pace.ts";
 import { canContact, recordTouches } from "../_shared/contact-policy.ts";
 import { unsubscribeFor } from "../_shared/email-unsubscribe-link.ts";
 import { brtDate, brtDayStartIso, inSendWindow } from "../_shared/brt.ts";
@@ -155,7 +156,8 @@ Deno.serve(async (req) => {
         if (config?.send_via_whatsapp !== false && reminder.coupon?.customer_phone && waRule.ok && evolutionUrl && evolutionApiKey && config?.whatsapp_integration?.metadata) {
           const metadata = config.whatsapp_integration.metadata as Record<string, unknown>;
           const instanceName = (metadata.instanceName || metadata.instance_name) as string;
-          if (instanceName && reminder.message) {
+          // ritmo por número: sem a vez agora, o lembrete vai para a fila (message_queue, mais abaixo), que também respeita o ritmo
+          if (instanceName && reminder.message && await claimWhatsAppSlot(supabase, instanceName)) {
             const waConfig: WhatsAppConfig = { evolutionApiUrl: evolutionUrl, evolutionApiKey, instanceName };
             const result = await sharedSendWhatsApp(waConfig, reminder.coupon.customer_phone, reminder.message);
             whatsappSent = result.success;

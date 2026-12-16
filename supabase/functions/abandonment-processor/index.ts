@@ -6,6 +6,7 @@ import { liAuthHeader } from "../_shared/li-auth.ts";
 import { getAutomationConfig, optOutAutomation } from "../_shared/li-marketing.ts";
 import { cartUrl, inQuietHours, nextDueStep, stepChannels, type FlowStep } from "../_shared/abandonment-render.ts";
 import { shortLinkFor } from "../_shared/short-links.ts";
+import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
 import { closeEmailSessions, sendEmailStep } from "./email-step.ts";
 import { hasWhatsApp, loadWhatsAppInstance, sendWhatsAppStep } from "./whatsapp-step.ts";
 import { issueStepCoupon, NO_COUPON } from "./coupon-step.ts";
@@ -158,6 +159,7 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
   const instance = wantsWhatsApp && flow.whatsapp_integration_id ? await loadWhatsAppInstance(ctx, flow.whatsapp_integration_id) : null;
   const liAuth = li.api_key ? liAuthHeader(li.api_key) : null;
   let storeId: number | null = null;
+  let waPaced = false; // o número não deu a vez nesta rodada: os outros carrinhos esperam a próxima
 
   for (const cand of candidates) {
     if (timeLeft(ctx) < 8_000) break;
@@ -214,6 +216,7 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
           await record("whatsapp", "skipped", { reason: "WhatsApp do fluxo não está conectado" }); stats.skipped++; continue;
         }
         if (ctx.sent.whatsapp >= MAX_WHATSAPP_PER_RUN) continue;
+        if (waPaced) { stats.note = PACED_NOTE; continue; }
       }
       // regra única de contato (supressão, telefone bloqueado, limite diário por pessoa): bloqueio permanente pula o canal; temporário adia a etapa
       const rule = await canContact(supabase, flow.tenant_id, channel === "email" ? { email: cand.recipient_email } : { phone: cand.recipient_phone }, purpose);
@@ -226,6 +229,8 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
       if (channel === "whatsapp" && await hasWhatsApp(instance!, cand.recipient_phone!) === false) {
         await record("whatsapp", "skipped", { reason: "número sem WhatsApp" }); stats.skipped++; continue;
       }
+      // ritmo por número (todas as automações somadas): sem a vez, a etapa espera a próxima rodada (nada é gravado)
+      if (channel === "whatsapp" && !(await claimWhatsAppSlot(supabase, instance))) { waPaced = true; stats.note = PACED_NOTE; continue; }
       willSend.push(channel);
     }
     if (!willSend.length) continue;

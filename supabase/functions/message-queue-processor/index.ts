@@ -5,6 +5,7 @@ import { readSmtpPassword } from "../_shared/credential-helpers.ts";
 import { sendEmail as sharedSendEmail, getEmailConfig } from "../_shared/email-sender.ts";
 import { unsubscribeFor, withHtmlFooter, type SystemEmailKind } from "../_shared/email-unsubscribe-link.ts";
 import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
+import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
 import { applyTracking, lookupTracking, normStatus } from "../_shared/order-notification-render.ts";
 import { nextWindowOpen } from "../_shared/send-window.ts";
 import { customerRepliedSince, isNotConcludedStatus, NOT_CONCLUDED_GRACE_MIN, notConcludedVerdict } from "./superseded.ts";
@@ -95,6 +96,8 @@ Deno.serve(async (req) => {
     let sent = 0, failed = 0, retrying = 0;
 
     const downIntegrations = new Set<string>(); // números que responderam "sessão fechada" nesta rodada: não insiste
+    const pacedInstances = new Set<string>(); // números sem a vez nesta rodada (ritmo de envio): o resto espera a próxima
+    let paced = 0;
     const holdForReconnect = async (m: { id: string; created_at?: string | null }): Promise<boolean> => {
       const ageH = m.created_at ? (Date.now() - Date.parse(m.created_at)) / 3_600_000 : 0;
       if (ageH > INSTANCE_DOWN_MAX_HOURS) return false;
@@ -300,6 +303,14 @@ Deno.serve(async (req) => {
           if (integration?.metadata) {
             const metadata = integration.metadata as Record<string, unknown>;
             const instanceName = (metadata.instanceName || metadata.instance_name) as string;
+            // ritmo por número (todas as automações somadas): sem a vez, volta para a fila sem gastar tentativa e sem mudar
+            // next_retry_at (sai na próxima rodada, na mesma ordem). Antes a rodada mandava até 50 seguidas, sem pausa.
+            if (instanceName && (pacedInstances.has(instanceName) || !(await claimWhatsAppSlot(supabase, instanceName)))) {
+              pacedInstances.add(instanceName);
+              await supabase.from('message_queue').update({ status: 'pending', last_error: PACED_NOTE }).eq('id', msg.id);
+              paced++;
+              continue;
+            }
             if (instanceName) {
               const waConfig: WhatsAppConfig = { evolutionApiUrl: evolutionUrl, evolutionApiKey, instanceName };
               result = await sharedSendWhatsApp(waConfig, msg.recipient, msg.message_content);
@@ -415,13 +426,14 @@ Deno.serve(async (req) => {
     }
 
     const duration = Date.now() - startTime;
-    log.info(`[MESSAGE-QUEUE-PROCESSOR] Complete in ${duration}ms. Sent: ${sent}, Retrying: ${retrying}, Failed: ${failed}`);
+    log.info(`[MESSAGE-QUEUE-PROCESSOR] Complete in ${duration}ms. Sent: ${sent}, Retrying: ${retrying}, Paced: ${paced}, Failed: ${failed}`);
 
-    return new Response(JSON.stringify({ 
-      success: true, 
+    return new Response(JSON.stringify({
+      success: true,
       processed: messages.length,
       sent,
       retrying,
+      paced,
       failed,
       duration_ms: duration
     }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
