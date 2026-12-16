@@ -90,7 +90,7 @@ supabase/
     _shared/             # auth-guard.ts, li-sync-*.ts, melhor-envio-*.ts, ai-chat-*.ts, ...
     li-sync/             # sync de Loja Integrada (waitUntil + time budget 110s)
     li-job-processor/    # incremental sync recorrente (waitUntil)
-    li-reconciliation-processor/  # reconciliação manual ou periódica
+    li-reconciliation-processor/  # cron: repete avisos falhos (li_webhook_events); manual (botão Sincronizar): repassa ao li-job-processor
     melhor-envio/        # OAuth + sync + webhooks ME
     bling-*/             # OAuth + sync + jobs Bling
     instagram-*/         # ~25 funções Instagram
@@ -237,6 +237,7 @@ Se a regra de uma skill conflitar com este arquivo, vale este arquivo.
 
 - **Limites**: pages ≤400L, components shared ≤250L, hooks ≤200L, edge `index.ts` ≤500L, `_shared/` ≤300L.
 - **CI gate**: `scripts/check-file-sizes.ts` bloqueia PRs que excedem 150% do limite. Workflow em `.github/workflows/ci.yml`.
+- **Tipos das edge functions (16/12/2026)**: o CI roda `deno check` de todas as funções e testes (job `edge-function-typecheck`, Deno 1.46.3); antes não rodava e acumulou 574 erros que escondiam bugs reais (estoque zerado pelo webhook da LI, `.catch` em consulta do supabase-js, `listUsers` ignorando `filter`). Cliente do banco em helper = `SupabaseClient`, nunca `ReturnType<typeof createClient>`. Paginação com `.range()` sempre com `.order()`. Estoque da LI: `_shared/li-product-stock.ts` (o produto não tem campo `estoque`).
 - **Tipagem**: `any` proibido em fluxos críticos (auth, pagamento, webhook). Use `unknown` + type guard.
 - **Tier 1 violadores conhecidos** (decomposição prioritária): `ai-chat/index.ts` (5.5x), `whatsapp-webhook/index.ts` (3.7x), `BlingOrderDetailsDialog`, `BlingProductsContent`, `EnviosContent`, `EmailCampaignFormDialog`, `SalesContent`, `_shared/li-sync-orders.ts`, `melhor-envio/index.ts`, `IntegrationCard`, `useMelhorEnvio`, `OrderNotificationConfigDialog`, `AIAgentBuilder`, `ShipmentDetailsDialog`, `CouponsContent`. Lista completa em `src/FILE_SIZE_RULES.md`.
 
