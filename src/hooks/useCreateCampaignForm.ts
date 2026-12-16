@@ -9,9 +9,10 @@ import { resolveSpintax } from "@/lib/spintax";
 import { brPhoneMatchKey } from "@/lib/phone-key";
 import { safetyPayload } from "@/components/bulk-campaigns/create/safetyPayload";
 import { DEFAULT_REPLY_DELAY, replyDelayPayload, type ReplyDelay } from "@/components/bulk-campaigns/create/replyDelay";
+import { parseCSV, scheduledAtIso, sendingSchedulePayload, type SendingSchedule } from "@/components/bulk-campaigns/create/campaignFormUtils";
 
 const logger = createLogger("useCreateCampaignForm");
-export const DEFAULT_SCHEDULE: Record<string, { enabled: boolean; start: string; end: string }> = {
+export const DEFAULT_SCHEDULE: SendingSchedule = {
   "1": { enabled: true, start: "09:00", end: "18:00" },
   "2": { enabled: true, start: "09:00", end: "18:00" },
   "3": { enabled: true, start: "09:00", end: "18:00" },
@@ -69,18 +70,6 @@ export function useCreateCampaignForm({ onCreated, onOpenChange }: Options) {
   const [replyMessage, setReplyMessage] = useState("");
   const [dailyLimit, setDailyLimit] = useState("40");
   const [dailyStep, setDailyStep] = useState("10");
-
-  const parseCSV = (text: string): Record<string, string>[] => {
-    const lines = text.split(/\r?\n/).filter(l => l.trim());
-    if (lines.length < 2) return [];
-    const headers = lines[0].split(/[,;\t]/).map(h => h.replace(/^"|"$/g, "").trim());
-    return lines.slice(1).map(line => {
-      const values = line.split(/[,;\t]/).map(v => v.replace(/^"|"$/g, "").trim());
-      const row: Record<string, string> = {};
-      headers.forEach((h, i) => { row[h] = values[i] || ""; });
-      return row;
-    });
-  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -229,32 +218,9 @@ export function useCreateCampaignForm({ onCreated, onOpenChange }: Options) {
         mediaUrl = signedData.signedUrl;
         mediaType = mediaFile.type.startsWith("image/") ? "image" : mediaFile.type.startsWith("video/") ? "video" : mediaFile.type.startsWith("audio/") ? "audio" : "document";
       }
-      let scheduledAt: string | null = null;
-      let initialStatus = "draft";
-      if (scheduledDate && scheduledTime) {
-        const dateTimeStr = `${scheduledDate}T${scheduledTime}:00`;
-        const localDate = new Date(dateTimeStr);
-        const formatter = new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "longOffset" });
-        const parts = formatter.formatToParts(localDate);
-        const offsetPart = parts.find(p => p.type === "timeZoneName")?.value || "";
-        const match = offsetPart.match(/GMT([+-])(\d{2}):(\d{2})/);
-        if (match) {
-          const sign = match[1] === "+" ? 1 : -1;
-          const offsetMs = sign * (parseInt(match[2]) * 60 + parseInt(match[3])) * 60 * 1000;
-          const localOffsetMs = localDate.getTimezoneOffset() * 60 * 1000;
-          scheduledAt = new Date(localDate.getTime() + localOffsetMs - offsetMs).toISOString();
-        } else {
-          scheduledAt = new Date(dateTimeStr).toISOString();
-        }
-        initialStatus = "scheduled";
-      }
-      let schedulePayload: Record<string, { start: string; end: string }> | null = null;
-      if (sendingScheduleEnabled) {
-        schedulePayload = {};
-        for (const [day, config] of Object.entries(sendingSchedule)) {
-          if (config.enabled) schedulePayload[day] = { start: config.start, end: config.end };
-        }
-      }
+      const scheduledAt = scheduledDate && scheduledTime ? scheduledAtIso(scheduledDate, scheduledTime, timezone) : null;
+      const initialStatus = scheduledAt ? "scheduled" : "draft";
+      const schedulePayload = sendingSchedulePayload(sendingScheduleEnabled, sendingSchedule);
       const insertPayload = {
         tenant_id: tenantId, name: campaignName, message_template: messageTemplate,
         message_variants: messageVariants.map((v) => v.trim()).filter(Boolean),
