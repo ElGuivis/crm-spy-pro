@@ -1,20 +1,75 @@
-import { isSaleStatus } from "../_shared/order-status.ts"
+/**
+ * Matriz RFM (reforma de 17/12/2026). Fluxo:
+ *  1. régua da integração (rfm_settings; cria com os padrões se faltar) e janela (12/24/36 meses);
+ *  2. métricas por cliente já agregadas no banco (rfm_customer_metrics, páginas de 1.000);
+ *  3. régua efetiva (recência automática pelo ciclo de recompra, presets ou própria; valor pelos quintis);
+ *  4. notas, segmento e grupo de prioridade (fora da janela = base histórica, segmento 'Perdidos');
+ *  5. upsert no lugar em customer_rfm_snapshots (id estável), limpeza e reversão em falha;
+ *  6. régua efetiva gravada, histórico do dia e mudanças de segmento (só se a régua não mudou);
+ *  7. em segundo plano: RFM por categoria, alertas e públicos.
+ */
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
-type ServiceClient = SupabaseClient;
 import { requireUserOrInternalAuth } from "../_shared/auth-guard.ts"
 import { requireResource } from "../_shared/resource-guard.ts"
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
-import { scoreRecency, scoreFrequency, scoreMonetary, determineSegment, determineChurnRisk, predictRepurchase } from './rfm-scoring.ts'
-import { runRfmBackground } from './rfm-background.ts'
-import { loadExistingState, recordHistory } from './rfm-history.ts'
-import type { CustomerMetrics } from './rfm-background.ts'
 import { brtDate } from "../_shared/brt.ts"
+import { repurchaseCycle } from './rfm-bounds.ts'
+import { buildEffective, loadSettings, saveEffective, windowStart } from './rfm-effective.ts'
+import { fetchCustomerMetrics } from './rfm-fetch.ts'
+import { loadExistingState, recordHistory, type ExistingState, type SegmentChange } from './rfm-history.ts'
+import { buildSnapshotRecords, type SnapshotRecord } from './rfm-records.ts'
+import { runRfmBackground } from './rfm-background.ts'
 
 declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void } | undefined
 
+type Log = ReturnType<typeof createLogger>
+
+const BATCH = 500
+
+/** Upsert no lugar; em falha devolve as linhas gravadas hoje para a data anterior (as telas leem a mais recente). */
+async function writeSnapshots(
+  supabase: SupabaseClient, integrationId: string, referenceDate: string, records: SnapshotRecord[], before: ExistingState, log: Log,
+): Promise<void> {
+  try {
+    for (let i = 0; i < records.length; i += BATCH) {
+      const batch = records.slice(i, i + BATCH)
+      // pool de conexões do banco pode estar cheio por alguns segundos (PGRST003): tenta de novo antes de desistir
+      let upsertErr: unknown = null
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        const res = await supabase.from('customer_rfm_snapshots').upsert(batch, { onConflict: 'integration_id,customer_id' })
+        upsertErr = res.error
+        if (!upsertErr) break
+        log.warn(`[RFM] Upsert lote ${i} falhou (tentativa ${attempt}/4):`, upsertErr)
+        await new Promise((r) => setTimeout(r, attempt * 2000))
+      }
+      if (upsertErr) { log.error(`[RFM] Erro no upsert do lote ${i}:`, upsertErr); throw upsertErr }
+    }
+    // quem deixou de qualificar (sem pedido válido, cliente genérico) sai da tabela atual. Também o que não foi
+    // regravado NESTA rodada: um 2º cálculo no mesmo dia deixava as linhas da 1ª (mesma data) para trás.
+    const runAt = records[0]?.updated_at
+    const stale = supabase.from('customer_rfm_snapshots').delete().eq('integration_id', integrationId)
+    const { error: staleErr } = runAt
+      ? await stale.or(`reference_date.lt.${referenceDate},updated_at.lt."${runAt}"`)
+      : await stale.lt('reference_date', referenceDate)
+    if (staleErr) log.error('[RFM] Erro ao remover clientes antigos:', staleErr)
+  } catch (err) {
+    log.warn('[RFM] Falha na gravação: revertendo a data das linhas gravadas hoje')
+    try {
+      if (before.prevDate && before.prevDate !== referenceDate) {
+        await supabase.from('customer_rfm_snapshots').update({ reference_date: before.prevDate })
+          .eq('integration_id', integrationId).eq('reference_date', referenceDate)
+      } else if (!before.prevDate) {
+        await supabase.from('customer_rfm_snapshots').delete().eq('integration_id', integrationId).eq('reference_date', referenceDate)
+      }
+    } catch (_) { /* melhor esforço */ }
+    throw err
+  }
+}
+
 Deno.serve(async (req) => {
   const corsHeaders = getRestrictedCorsHeaders(req);
+  const json = { ...corsHeaders, 'Content-Type': 'application/json' }
   const cid = getCorrelationId(req);
   const log = createLogger("rfm-calculator", cid);
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
@@ -22,309 +77,98 @@ Deno.serve(async (req) => {
   try {
     const authResult = await requireUserOrInternalAuth(req)
 
-    const supabaseAdmin = createClient(
+    const supabase: SupabaseClient = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-      { db: { schema: 'public' }, global: { headers: { 'x-statement-timeout': '120000' } } }
+      { db: { schema: 'public' } },
     )
 
-    const { integration_id, source_type } = await req.json()
-    if (!integration_id || !source_type) {
-      return new Response(JSON.stringify({ error: 'integration_id and source_type required' }), { status: 400, headers: corsHeaders })
+    const body = await req.json().catch(() => ({})) as { integration_id?: unknown }
+    const integrationId = typeof body.integration_id === 'string' ? body.integration_id : ''
+    if (!integrationId) {
+      return new Response(JSON.stringify({ error: 'integration_id required' }), { status: 400, headers: json })
     }
 
-    let tenantId: string
-
-    if (authResult.isInternal) {
-      const { data: intData } = await supabaseAdmin
-        .from('integrations')
-        .select('tenant_id')
-        .eq('id', integration_id)
-        .single()
-      if (!intData?.tenant_id) {
-        return new Response(JSON.stringify({ error: 'Integration not found' }), { status: 404, headers: corsHeaders })
-      }
-      tenantId = intData.tenant_id
-    } else {
-      tenantId = authResult.tenantId!
-      await requireResource(supabaseAdmin, "integrations", integration_id, tenantId, req)
+    const { data: integ } = await supabase.from('integrations').select('tenant_id, type').eq('id', integrationId).maybeSingle()
+    const integration = integ as { tenant_id: string; type: string } | null
+    if (!integration?.tenant_id) {
+      return new Response(JSON.stringify({ error: 'Integration not found' }), { status: 404, headers: json })
+    }
+    if (!authResult.isInternal) {
+      await requireResource(supabase, "integrations", integrationId, authResult.tenantId!, req)
+    }
+    const tenantId = integration.tenant_id
+    // a origem vem do cadastro da integração (o corpo antigo mandava source_type; o Bling é type 'bling')
+    const sourceType = integration.type === 'bling' || integration.type === 'bling_v3' ? 'bling'
+      : integration.type === 'loja_integrada' ? 'loja_integrada' : null
+    if (!sourceType) {
+      return new Response(JSON.stringify({ error: 'Invalid source_type' }), { status: 400, headers: json })
     }
 
     const now = new Date()
     const referenceDate = brtDate(now)
+    const settings = await loadSettings(supabase, integrationId, tenantId)
+    const wStart = windowStart(now, settings.window_months)
+    const windowStartIso = wStart.toISOString()
 
-    async function fetchAllRows<T = Record<string, unknown>>(
-      table: string,
-      query: (from: ReturnType<typeof supabaseAdmin.from>) => { range: (start: number, end: number) => PromiseLike<{ data: T[] | null; error: unknown }> },
-      pageSize = 1000
-    ): Promise<T[]> {
-      const allRows: T[] = []
-      let offset = 0
-      while (true) {
-        const builder = query(supabaseAdmin.from(table))
-        const { data, error } = await builder.range(offset, offset + pageSize - 1)
-        if (error) throw error
-        if (!data || data.length === 0) break
-        allRows.push(...data)
-        if (data.length < pageSize) break
-        offset += pageSize
-      }
-      return allRows
+    const metrics = await fetchCustomerMetrics(supabase, integrationId, windowStartIso)
+    log.info(`[RFM] ${metrics.length} clientes com venda (janela de ${settings.window_months} meses desde ${brtDate(wStart)})`)
+    if (metrics.length === 0) {
+      return new Response(JSON.stringify({ success: true, total_processed: 0, segments: {}, message: 'Nenhum cliente com venda encontrado' }), { headers: json })
     }
 
-    const customerMetrics: CustomerMetrics[] = []
-    let cachedLiOrders: Record<string, unknown>[] | null = null
-    let cachedBlingPaidOrders: Record<string, unknown>[] | null = null
-
-    if (source_type === 'loja_integrada') {
-      // venda = tudo que não é cancelado/devolvido/aguardando (_shared/order-status.ts)
-      const allLiOrders = await fetchAllRows<Record<string, unknown> & { customer_id: string | null }>('li_orders', (from) =>
-        from.select('id, customer_id, totals_json, status_name, created_at_remote, raw_json')
-          .eq('integration_id', integration_id).eq('tenant_id', tenantId)
-          .order('id') // paginação sem ordem pode pular ou repetir pedidos (a sincronização grava enquanto lemos)
-      )
-      const orders = allLiOrders.filter((o: Record<string, unknown>) => isSaleStatus(o.status_name as string | null))
-      cachedLiOrders = orders
-
-      log.info(`[RFM] LI orders fetched: ${orders.length} (all-time)`)
-
-      const customerByUuid = new Map<string, unknown>()
-      const customerByLiId = new Map<string, unknown>()
-      for (const order of orders) {
-        if (order.customer_id && !customerByUuid.has(order.customer_id)) {
-          const c = (order.raw_json as Record<string, unknown>)?.cliente as Record<string, unknown>
-          customerByUuid.set(order.customer_id, c ? { name: c.nome || null, email: c.email || null, phone: c.telefone_celular || c.telefone_principal || null, doc: c.cpf || c.cnpj || null } : null)
-        }
-        const rawCliente = (order.raw_json as Record<string, unknown>)?.cliente as Record<string, unknown>
-        if (rawCliente?.id) {
-          const liId = String(Math.round(Number(rawCliente.id)))
-          if (!customerByLiId.has(liId)) {
-            customerByLiId.set(liId, { name: rawCliente.nome || null, email: rawCliente.email || null, phone: rawCliente.telefone_celular || rawCliente.telefone_principal || null, doc: rawCliente.cpf || rawCliente.cnpj || null })
-          }
-        }
-      }
-
-      log.info(`[RFM] Customer data extracted from ${orders.length} orders (no separate customer fetch)`)
-
-      const grouped = new Map<string, { orders: Record<string, unknown>[], customer: Record<string, unknown> | null }>()
-      for (const order of orders) {
-        let customerKey: string | null = null
-        let customerData: Record<string, unknown> | null = null
-
-        if (order.customer_id) {
-          customerKey = order.customer_id
-          customerData = (customerByUuid.get(order.customer_id) as Record<string, unknown>) || null
-        }
-
-        const rawJson = order.raw_json as Record<string, unknown> | null
-        const rawCliente = rawJson?.cliente as Record<string, unknown> | null
-        if (!customerKey && rawCliente?.id) {
-          const liClienteId = String(Math.round(Number(rawCliente.id)))
-          customerKey = `li_${liClienteId}`
-          customerData = (customerByLiId.get(liClienteId) as Record<string, unknown>) || {
-            name: rawCliente.nome || null, email: rawCliente.email || null,
-            phone: rawCliente.telefone_celular || rawCliente.telefone_principal || null,
-            doc: rawCliente.cpf || rawCliente.cnpj || null,
-          }
-        }
-
-        if (!customerKey) continue
-        if (!grouped.has(customerKey)) grouped.set(customerKey, { orders: [], customer: customerData })
-        grouped.get(customerKey)!.orders.push(order)
-      }
-
-      log.info(`[RFM] Unique customers found: ${grouped.size}`)
-
-      for (const [custId, { orders: custOrders, customer }] of grouped) {
-        const totalRevenue = custOrders.reduce((sum, o) => {
-          const totals = o.totals_json as Record<string, unknown>
-          const total = totals?.valor_total || totals?.total || 0
-          return sum + Number(total)
-        }, 0)
-        const dates = custOrders.map(o => o.created_at_remote as string).filter(Boolean).sort()
-        customerMetrics.push({
-          customer_id: custId,
-          customer_name: (customer?.name || customer?.nome) as string | null || null,
-          customer_email: (customer?.email as string) || null,
-          customer_phone: (customer?.phone as string) || null,
-          customer_doc: (customer?.doc as string) || null,
-          last_order_date: dates[dates.length - 1],
-          orders_count: custOrders.length,
-          revenue_total: totalRevenue,
-          order_dates: dates,
-        })
-      }
-    } else if (source_type === 'bling') {
-      const orders = await fetchAllRows('bling_orders', (from) =>
-        from.select('id, cliente_id, cliente_nome, cliente_email, cliente_telefone, cliente_cpf_cnpj, valor_total, situacao_nome, data_criacao')
-          .eq('integration_id', integration_id).eq('tenant_id', tenantId)
-          .order('id')
-      )
-
-      const paidKeywords = ['pago', 'faturado', 'enviado', 'entregue', 'atendido', 'completo']
-      const paidOrders = orders.filter(o => {
-        const status = ((o.situacao_nome || '') as string).toLowerCase()
-        return paidKeywords.some(k => status.includes(k))
-      })
-      cachedBlingPaidOrders = paidOrders
-
-      const grouped = new Map<string, Record<string, unknown>[]>()
-      for (const order of paidOrders) {
-        const key = String(order.cliente_id || 'unknown')
-        if (key === 'unknown') continue
-        if (!grouped.has(key)) grouped.set(key, [])
-        grouped.get(key)!.push(order)
-      }
-
-      for (const [custId, custOrders] of grouped) {
-        const first = custOrders[0]
-        const totalRevenue = custOrders.reduce((sum, o) => sum + Number(o.valor_total || 0), 0)
-        const dates = custOrders.map(o => o.data_criacao as string).filter(Boolean).sort()
-        customerMetrics.push({
-          customer_id: custId,
-          customer_name: (first.cliente_nome as string) || null,
-          customer_email: (first.cliente_email as string) || null,
-          customer_phone: (first.cliente_telefone as string) || null,
-          customer_doc: (first.cliente_cpf_cnpj as string) || null,
-          last_order_date: dates[dates.length - 1],
-          orders_count: custOrders.length,
-          revenue_total: totalRevenue,
-          order_dates: dates,
-        })
-      }
-    } else {
-      return new Response(JSON.stringify({ error: 'Invalid source_type' }), { status: 400, headers: corsHeaders })
-    }
-
-    if (customerMetrics.length === 0) {
-      return new Response(JSON.stringify({ success: true, total_processed: 0, segments: {}, message: 'Nenhum cliente com pedidos pagos encontrado nos últimos 12 meses' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-    }
-
-    const records = customerMetrics.map((c) => {
-      const lastDate = new Date(c.last_order_date)
-      const recencyDays = Math.floor((now.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24))
-      const r = scoreRecency(recencyDays)
-      const f = scoreFrequency(c.orders_count)
-      const m = scoreMonetary(c.revenue_total)
-      const aov = c.orders_count > 0 ? c.revenue_total / c.orders_count : 0
-
-      let avgInterval: number | null = null
-      let stdDevInterval: number | null = null
-      const intervals: number[] = []
-      if (c.order_dates.length > 1) {
-        const sortedDates = c.order_dates.map(d => new Date(d).getTime()).sort((a, b) => a - b)
-        for (let j = 1; j < sortedDates.length; j++) {
-          intervals.push((sortedDates[j] - sortedDates[j-1]) / (1000 * 60 * 60 * 24))
-        }
-        avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length
-        if (intervals.length > 1) {
-          const variance = intervals.reduce((sum, v) => sum + Math.pow(v - avgInterval!, 2), 0) / intervals.length
-          stdDevInterval = Math.sqrt(variance)
-        }
-      }
-
-      const segment = determineSegment(r, f, m)
-      const churnRisk = determineChurnRisk(recencyDays, avgInterval)
-
-      const firstPurchaseDate = c.order_dates[0]?.slice(0, 10) ?? null
-      let ltv_predicted_12m = 0
-      if (firstPurchaseDate) {
-        const tenureMonths = Math.max(1, (now.getTime() - new Date(firstPurchaseDate).getTime()) / (1000 * 60 * 60 * 24 * 30))
-        ltv_predicted_12m = Math.round((c.revenue_total / tenureMonths) * 12 * 100) / 100
-      }
-      const churn_probability = Math.round(
-        Math.min(1, avgInterval && avgInterval > 0 ? recencyDays / (avgInterval * 2.5) : recencyDays / 180) * 100
-      ) / 100
-
-      const prediction = c.last_order_date && avgInterval
-        ? predictRepurchase(new Date(c.last_order_date), recencyDays, avgInterval, stdDevInterval, now)
-        : predictRepurchase(now, 0, 0, null, now)
-      const {
-        predicted_next_purchase_date, purchase_probability_7d, purchase_probability_15d,
-        purchase_probability_30d, ideal_offer_window_start, ideal_offer_window_end,
-      } = prediction
-
-      return {
-        tenant_id: tenantId, integration_id, source_type,
-        customer_id: c.customer_id, customer_name: c.customer_name, customer_email: c.customer_email,
-        customer_phone: c.customer_phone, customer_doc: c.customer_doc,
-        last_order_date: c.last_order_date, recency_days: recencyDays, orders_count: c.orders_count,
-        revenue_total: c.revenue_total, aov: Math.round(aov * 100) / 100,
-        avg_order_interval_days: avgInterval ? Math.round(avgInterval * 100) / 100 : null,
-        r_score: r, f_score: f, m_score: m, rfm_score: `${r}${f}${m}`,
-        segment_name: segment.name, segment_action: segment.action, churn_risk: churnRisk,
-        first_purchase_date: firstPurchaseDate, ltv_predicted_12m, churn_probability,
-        predicted_next_purchase_date, purchase_probability_7d, purchase_probability_15d,
-        purchase_probability_30d, ideal_offer_window_start, ideal_offer_window_end,
-        reference_date: referenceDate, updated_at: new Date().toISOString(),
-      }
+    const decision = buildEffective({
+      settings,
+      cycle: repurchaseCycle(metrics, now.getTime()),
+      activeRevenues: metrics.filter((m) => m.orders_window > 0).map((m) => m.revenue_window),
+      now,
+      windowStartDate: wStart,
     })
+    const eff = decision.effective
+    const ctx = { tenantId, integrationId, sourceType, referenceDate, now }
+    const records = buildSnapshotRecords(metrics, eff.bounds, ctx)
 
-    // Situação atual guardada: base para detectar mudança de segmento e para desfazer em caso de falha
-    const before = await loadExistingState(supabaseAdmin, integration_id)
+    const before = await loadExistingState(supabase, integrationId)
+    log.info(`[RFM] Upsert de ${records.length} clientes (régua v${eff.rules_version}, recência ${eff.bounds.recency.join('/')} [${eff.recency_source}])`)
+    await writeSnapshots(supabase, integrationId, referenceDate, records, before, log)
+    await saveEffective(supabase, integrationId, decision)
 
-    // Upsert no lugar (1 linha por cliente; o id fica estável e os públicos continuam apontando certo)
-    log.info(`[RFM] Upsert de ${records.length} clientes...`)
-    const batchSize = 500
+    let changesToday: SegmentChange[] = []
     try {
-      for (let i = 0; i < records.length; i += batchSize) {
-        const batch = records.slice(i, i + batchSize)
-        // pool de conexões do banco pode estar cheio por alguns segundos (PGRST003): tenta de novo antes de desistir
-        let upsertErr: unknown = null
-        for (let attempt = 1; attempt <= 4; attempt++) {
-          const res = await supabaseAdmin.from('customer_rfm_snapshots').upsert(batch, { onConflict: 'integration_id,customer_id' })
-          upsertErr = res.error
-          if (!upsertErr) break
-          log.warn(`[RFM] Upsert lote ${i} falhou (tentativa ${attempt}/4):`, upsertErr)
-          await new Promise((r) => setTimeout(r, attempt * 2000))
-        }
-        if (upsertErr) { log.error(`[RFM] Erro no upsert do lote ${i}:`, upsertErr); throw upsertErr }
-      }
-      // quem deixou de qualificar (sem pedido válido) sai da tabela atual
-      const { error: staleErr } = await supabaseAdmin.from('customer_rfm_snapshots').delete().eq('integration_id', integration_id).lt('reference_date', referenceDate)
-      if (staleErr) log.error('[RFM] Erro ao remover clientes antigos:', staleErr)
-    } catch (err) {
-      // as telas leem a data mais recente: devolve as linhas já gravadas hoje para a data anterior (ou remove, se for a 1ª vez)
-      log.warn('[RFM] Falha na gravação: revertendo a data das linhas gravadas hoje')
-      try {
-        if (before.prevDate && before.prevDate !== referenceDate) {
-          await supabaseAdmin.from('customer_rfm_snapshots').update({ reference_date: before.prevDate }).eq('integration_id', integration_id).eq('reference_date', referenceDate)
-        } else if (!before.prevDate) {
-          await supabaseAdmin.from('customer_rfm_snapshots').delete().eq('integration_id', integration_id).eq('reference_date', referenceDate)
-        }
-      } catch (_) { /* melhor esforço */ }
-      throw err
-    }
-
-    log.info(`[RFM] ${records.length} clientes gravados`)
-
-    try {
-      await recordHistory(supabaseAdmin, { tenantId, integrationId: integration_id, referenceDate, records: records as never, before, log })
+      changesToday = await recordHistory(supabase, {
+        tenantId, integrationId, referenceDate, records, before, countMovement: !decision.versionChanged, log,
+      })
     } catch (histErr) {
       log.error('[RFM] Histórico (não fatal):', histErr)
     }
 
     const segmentSummary: Record<string, number> = {}
+    let active = 0
     for (const r of records) {
+      if (!r.in_window) continue
+      active++
       segmentSummary[r.segment_name] = (segmentSummary[r.segment_name] || 0) + 1
     }
 
     const backgroundWork = () => runRfmBackground({
-      supabase: supabaseAdmin, integration_id, source_type, tenantId, referenceDate,
-      records, segmentSummary, now, customerMetrics, cachedLiOrders, cachedBlingPaidOrders, log,
+      supabase, ctx, bounds: eff.bounds, windowStartIso, records, changesToday,
+      allowAlerts: !decision.versionChanged, log,
     })
-
     if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime.waitUntil) {
       EdgeRuntime.waitUntil(backgroundWork())
     } else {
-      backgroundWork().catch(err => log.error('[RFM] Background error:', err))
+      backgroundWork().catch((err) => log.error('[RFM] Background error:', err))
     }
 
-    return new Response(JSON.stringify({ success: true, total_processed: records.length, segments: segmentSummary, reference_date: referenceDate }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-
+    return new Response(JSON.stringify({
+      success: true, total_processed: records.length, active_customers: active, historic_customers: records.length - active,
+      segments: segmentSummary, reference_date: referenceDate, rules_version: eff.rules_version,
+      rules_changed: decision.versionChanged,
+    }), { headers: json })
   } catch (err) {
     if (err instanceof Response) return err;
     log.error('RFM Calculator error:', err)
-    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), { status: 500, headers: corsHeaders })
+    const message = err instanceof Error ? err.message : (err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err))
+    return new Response(JSON.stringify({ error: message }), { status: 500, headers: corsHeaders })
   }
 })
