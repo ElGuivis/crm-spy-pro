@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
@@ -7,6 +7,7 @@ import { createLogger } from "@/lib/logger";
 import type { ContactRow } from "@/components/bulk-campaigns/types";
 import { resolveSpintax } from "@/lib/spintax";
 import { brPhoneMatchKey } from "@/lib/phone-key";
+import { loadRfmContacts } from "@/components/bulk-campaigns/create/loadRfmContacts";
 import { safetyPayload } from "@/components/bulk-campaigns/create/safetyPayload";
 import { DEFAULT_REPLY_DELAY, replyDelayPayload, type ReplyDelay } from "@/components/bulk-campaigns/create/replyDelay";
 import { parseCSV, scheduledAtIso, sendingSchedulePayload, type SendingSchedule } from "@/components/bulk-campaigns/create/campaignFormUtils";
@@ -38,9 +39,13 @@ export function buildPreview(template: string, contact: ContactRow | undefined):
 interface Options {
   onCreated: () => void;
   onOpenChange: (open: boolean) => void;
+  /** Diálogo aberto (para aplicar o público pré-escolhido uma vez por abertura). */
+  open?: boolean;
+  /** Público RFM já escolhido (vindo da Matriz RFM). */
+  initialRfmAudienceId?: string;
 }
 
-export function useCreateCampaignForm({ onCreated, onOpenChange }: Options) {
+export function useCreateCampaignForm({ onCreated, onOpenChange, open = false, initialRfmAudienceId }: Options) {
   const { toast } = useToast();
   const { tenantId } = useAuth();
   const { balance } = useTokens();
@@ -113,49 +118,37 @@ export function useCreateCampaignForm({ onCreated, onOpenChange }: Options) {
     reader.readAsText(file);
   };
 
-  const loadRfmAudienceContacts = async (audienceId: string) => {
+  const loadRfmAudienceContacts = useCallback(async (audienceId: string) => {
     if (!audienceId || !tenantId) return;
     setLoadingRfmContacts(true);
     try {
-      const { data: members, error } = await supabase
-        .from("rfm_audience_members")
-        .select("snapshot_id")
-        .eq("audience_id", audienceId)
-        .eq("tenant_id", tenantId)
-        .limit(5000);
-      if (error) throw error;
-      // não há chave estrangeira entre membros e snapshots (o embed do PostgREST não funciona): busca em lotes
-      const snapshotIds = (members || []).map((m) => m.snapshot_id);
-      const snapshots: { customer_name: string | null; customer_phone: string | null; customer_email: string | null; revenue_total: number | null }[] = [];
-      for (let i = 0; i < snapshotIds.length; i += 200) {
-        const { data: chunk, error: chunkError } = await supabase
-          .from("customer_rfm_snapshots")
-          .select("customer_name, customer_phone, customer_email, revenue_total")
-          .in("id", snapshotIds.slice(i, i + 200));
-        if (chunkError) throw chunkError;
-        snapshots.push(...(chunk || []));
-      }
-      const parsed: ContactRow[] = [];
-      const seenPhones = new Set<string>();
-      for (const snapshot of snapshots) {
-        const name = snapshot.customer_name || "";
-        const phone = (snapshot.customer_phone || "").replace(/\D/g, "");
-        const email = snapshot.customer_email || "";
-        const key = brPhoneMatchKey(phone);
-        if (!phone || phone.length < 10 || seenPhones.has(key)) continue;
-        seenPhones.add(key);
-        parsed.push({ name, phone, variables: { nome: name, primeiro_nome: name.split(/\s+/)[0] || "", email, total_compras: String(snapshot.revenue_total || 0) } });
-      }
-      setContacts(parsed);
+      const result = await loadRfmContacts(audienceId, tenantId);
+      setContacts(result.contacts);
       setExtraColumns(["email", "total_compras"]);
-      toast({ title: `${parsed.length} contatos carregados da audiência RFM` });
+      if (result.historicOnly) {
+        toast({ title: "Público só para e-mail", description: "Ele é da base histórica (sem compra há muito tempo). Use uma campanha de e-mail.", variant: "destructive" });
+        return;
+      }
+      const skipped = result.skippedHistoric > 0 ? ` ${result.skippedHistoric} da base histórica ficaram de fora (só e-mail).` : "";
+      toast({ title: `${result.contacts.length} contatos carregados da audiência RFM`, description: skipped || undefined });
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : "Erro desconhecido";
       toast({ title: "Erro ao carregar contatos", description: message, variant: "destructive" });
     } finally {
       setLoadingRfmContacts(false);
     }
-  };
+  }, [tenantId, toast]);
+
+  // Público RFM vindo da Matriz RFM (?rfmAudience=): abre já com a fonte "Audiência RFM" e os contatos carregados
+  const presetApplied = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) { presetApplied.current = null; return; }
+    if (!initialRfmAudienceId || !tenantId || presetApplied.current === initialRfmAudienceId) return;
+    presetApplied.current = initialRfmAudienceId;
+    setContactSource("rfm");
+    setSelectedRfmAudienceId(initialRfmAudienceId);
+    void loadRfmAudienceContacts(initialRfmAudienceId);
+  }, [open, initialRfmAudienceId, tenantId, loadRfmAudienceContacts]);
 
   const removeMedia = () => {
     setMediaFile(null);

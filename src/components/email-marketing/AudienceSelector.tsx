@@ -97,6 +97,12 @@ export function AudienceSelector({ value, onChange, className }: AudienceSelecto
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [referenceJson, value.type]);
 
+  // Público RFM escolhido de fora (link da Matriz RFM): acompanha sem esperar a tela remontar
+  const externalRfmAudienceId = value.type === "rfm" ? value.reference?.rfm_audience_id : undefined;
+  useEffect(() => {
+    if (externalRfmAudienceId) setSelectedRfmAudienceId(externalRfmAudienceId);
+  }, [externalRfmAudienceId]);
+
   const handleTypeChange = (newType: AudienceType) => {
     onChange({ type: newType, reference: {} });
     // Reset local state

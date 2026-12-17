@@ -1,221 +1,142 @@
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { MessageCircle, Calendar, DollarSign, Hash, AlertTriangle, TrendingDown, Clock } from 'lucide-react';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
-import type { RFMSnapshot } from '@/hooks/useRFMData';
+import { Mail, MessageCircle } from 'lucide-react';
+import type { RFMOverview } from '@/lib/rfm/types';
+import { RFM_HISTORIC, segmentInfo } from '@/lib/rfm/segments';
+import type { RFMClientRow } from '@/hooks/useRFMClients';
+import {
+  brl, brlCents, daysAgo, fmtDay, frequencyRange, int, monetaryRange, plural, recencyRange,
+} from '@/lib/rfm/format';
+import { SegmentLabel } from './RFMClientRow';
 
-const segmentColors: Record<string, string> = {
-  'Campeões': 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  'Fiéis': 'bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200',
-  'Novos Clientes': 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  'Promissores': 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  'Em Risco': 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
-  'Alto Valor em Risco': 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  'Hibernando/Perdidos': 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200',
-  'Outros': 'bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-200',
-};
-
-const churnColors: Record<string, string> = {
-  'saudavel': 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  'atencao': 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  'risco': 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
-  'critico': 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-};
-
-const churnLabels: Record<string, string> = {
-  'saudavel': 'Saudável',
-  'atencao': 'Atenção',
-  'risco': 'Risco',
-  'critico': 'Crítico',
-};
-
-const segmentMessages: Record<string, string> = {
-  'Campeões': 'Olá {nome}! 🏆 Como cliente VIP, temos uma oferta exclusiva para você!',
-  'Fiéis': 'Olá {nome}! ❤️ Obrigado por ser um cliente fiel! Temos novidades para você.',
-  'Novos Clientes': 'Olá {nome}! 👋 Seja bem-vindo! Use o cupom BEMVINDO para 10% na sua próxima compra!',
-  'Promissores': 'Olá {nome}! 🚀 Temos produtos que combinam com suas últimas compras!',
-  'Em Risco': 'Olá {nome}! Sentimos sua falta! 💛 Preparamos uma oferta especial para você voltar.',
-  'Alto Valor em Risco': 'Olá {nome}! Sentimos muito sua falta! 🌟 Temos uma condição exclusiva esperando por você.',
-  'Hibernando/Perdidos': 'Olá {nome}! Faz tempo que não nos vemos! 😊 Que tal conferir nossas novidades?',
-  'Outros': 'Olá {nome}! Temos novidades para você! 🎉',
-};
-
-function getExplanation(snapshot: RFMSnapshot): string[] {
-  const reasons: string[] = [];
-  const recency = snapshot.recency_days || 0;
-  const avgInterval = snapshot.avg_order_interval_days;
-  const ordersCount = snapshot.orders_count || 0;
-  const segment = snapshot.segment_name || '';
-
-  if (avgInterval && avgInterval > 0) {
-    const ratio = recency / avgInterval;
-    if (ratio > 2) {
-      reasons.push(`⚠️ Está há ${recency} dias sem comprar (média dele = ${Math.round(avgInterval)} dias). Isso é ${ratio.toFixed(1)}x o intervalo normal.`);
-    } else if (ratio > 1.5) {
-      reasons.push(`🟡 ${recency} dias sem compra, acima da média de ${Math.round(avgInterval)} dias.`);
-    } else if (ratio <= 1) {
-      reasons.push(`✅ Comprou há ${recency} dias, dentro do padrão (média: ${Math.round(avgInterval)} dias).`);
-    }
-  } else {
-    reasons.push(`📅 Última compra há ${recency} dias.`);
-  }
-
-  if (ordersCount === 1) {
-    reasons.push(`🆕 Fez apenas 1 compra. Incentivar a 2ª compra é prioridade.`);
-  } else if (ordersCount >= 5) {
-    reasons.push(`🔄 Cliente recorrente com ${ordersCount} pedidos.`);
-  }
-
-  if (segment === 'Alto Valor em Risco' || segment === 'Em Risco') {
-    reasons.push(`🚨 Segmento "${segment}" — requer ação de reativação.`);
-  } else if (segment === 'Campeões') {
-    reasons.push(`🏆 Cliente top! Manter com atendimento VIP e upsell premium.`);
-  }
-
-  return reasons;
+/** Link do WhatsApp (sem texto pronto: quem escreve é a loja). null sem telefone válido. */
+function whatsAppLink(phone: string | null): string | null {
+  const digits = (phone ?? '').replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  const full = digits.startsWith('55') && digits.length >= 12 ? digits : `55${digits}`;
+  return `https://wa.me/${full}`;
 }
 
-function formatWhatsAppLink(phone: string | null, name: string | null, segment: string | null): string | null {
-  if (!phone) return null;
-  const cleaned = phone.replace(/\D/g, '');
-  if (cleaned.length < 10) return null;
-  const fullNumber = cleaned.startsWith('55') ? cleaned : `55${cleaned}`;
-  const template = segmentMessages[segment || 'Outros'] || segmentMessages['Outros'];
-  const message = template.replace('{nome}', name?.split(' ')[0] || 'cliente');
-  return `https://wa.me/${fullNumber}?text=${encodeURIComponent(message)}`;
+function Fact({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-md bg-muted/50 p-3">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-sm font-medium tabular-nums">{value}</dd>
+      {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
+    </div>
+  );
 }
 
-interface RFMClientDetailDialogProps {
-  snapshot: RFMSnapshot | null;
-  open: boolean;
+/** Por que está no segmento: as 3 notas explicadas com a régua da loja. */
+function scoreLines(c: RFMClientRow, o: RFMOverview): string[] {
+  const b = o.effective?.bounds;
+  if (!b || !c.in_window) return [];
+  const months = o.settings.window_months;
+  const lines: string[] = [];
+  if (c.r_score) {
+    lines.push(`Recência ${c.r_score} de 5: última compra ${daysAgo(c.recency_days)} (nota ${c.r_score} = ${recencyRange(b.recency, c.r_score)}).`);
+  }
+  if (c.f_score) {
+    lines.push(`Frequência ${c.f_score} de 5: ${plural(c.orders_in_window ?? 0, 'pedido', 'pedidos')} nos últimos ${months} meses (nota ${c.f_score} = ${frequencyRange(b.frequency, c.f_score)}).`);
+  }
+  if (c.m_score) {
+    lines.push(`Valor ${c.m_score} de 5: gastou ${brl(c.revenue_in_window)} nos últimos ${months} meses (nota ${c.m_score} = ${monetaryRange(b.monetary, c.m_score)}).`);
+  }
+  return lines;
+}
+
+interface Props {
+  client: RFMClientRow | null;
+  overview: RFMOverview;
   onOpenChange: (open: boolean) => void;
 }
 
-export function RFMClientDetailDialog({ snapshot, open, onOpenChange }: RFMClientDetailDialogProps) {
-  if (!snapshot) return null;
-
-  const explanations = getExplanation(snapshot);
-  const whatsappLink = formatWhatsAppLink(snapshot.customer_phone, snapshot.customer_name, snapshot.segment_name);
+/** Detalhe de um cliente: notas explicadas, números, próximo passo e contato (WhatsApp só para quem está ativo). */
+export function RFMClientDetailDialog({ client, overview, onOpenChange }: Props) {
+  const c = client;
+  const info = c?.in_window ? segmentInfo(c.segment_name) : undefined;
+  const wa = c?.in_window ? whatsAppLink(c.customer_phone) : null;
+  const lines = c ? scoreLines(c, overview) : [];
+  const months = overview.settings.window_months;
+  const coupon = c && (c.orders_in_window ?? 0) > 0
+    ? `${int(c.coupon_orders_in_window ?? 0)} de ${int(c.orders_in_window ?? 0)} pedidos`
+    : '—';
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            {snapshot.customer_name || 'Cliente sem nome'}
-          </DialogTitle>
-          <DialogDescription>
-            {snapshot.customer_email || snapshot.customer_phone || 'Detalhes do cliente'}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open={!!c} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto overscroll-contain">
+        {c && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{c.customer_name || 'Cliente sem nome'}</DialogTitle>
+              <DialogDescription className="break-all">
+                {[c.customer_email, c.customer_phone].filter(Boolean).join(' / ') || 'Sem e-mail ou telefone'}
+              </DialogDescription>
+            </DialogHeader>
 
-        <div className="space-y-4">
-          {/* Segment + Churn */}
-          <div className="flex gap-2 flex-wrap">
-            <Badge className={segmentColors[snapshot.segment_name || 'Outros']} variant="secondary">
-              {snapshot.segment_name || 'Outros'}
-            </Badge>
-            <Badge className={churnColors[snapshot.churn_risk || 'saudavel']} variant="secondary">
-              Churn: {churnLabels[snapshot.churn_risk || 'saudavel']}
-            </Badge>
-            <Badge variant="outline" className="font-mono">
-              RFM {snapshot.rfm_score}
-            </Badge>
-          </div>
+            <div className="space-y-4">
+              <SegmentLabel name={c.segment_name} inWindow={c.in_window} />
 
-          {/* Metrics */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-xs text-muted-foreground">Último Pedido</p>
-                <p className="font-medium text-sm">
-                  {snapshot.last_order_date ? format(new Date(snapshot.last_order_date), 'dd/MM/yyyy', { locale: ptBR }) : '—'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50">
-              <Clock className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-xs text-muted-foreground">Dias sem compra</p>
-                <p className="font-medium text-sm">{snapshot.recency_days || 0} dias</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50">
-              <Hash className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-xs text-muted-foreground">Pedidos</p>
-                <p className="font-medium text-sm">{snapshot.orders_count || 0}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50">
-              <DollarSign className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-xs text-muted-foreground">Total Gasto</p>
-                <p className="font-medium text-sm">
-                  R$ {Number(snapshot.revenue_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Extra metrics */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50">
-              <TrendingDown className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-xs text-muted-foreground">Ticket Médio</p>
-                <p className="font-medium text-sm">
-                  R$ {Number(snapshot.aov || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                </p>
-              </div>
-            </div>
-            {snapshot.avg_order_interval_days && (
-              <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50">
-                <Calendar className="h-4 w-4 text-muted-foreground" />
-                <div>
-                  <p className="text-xs text-muted-foreground">Intervalo Médio</p>
-                  <p className="font-medium text-sm">{Math.round(snapshot.avg_order_interval_days)} dias</p>
+              {lines.length > 0 && (
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold">Por que está aqui</h3>
+                  <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                    {lines.map((l) => <li key={l}>{l}</li>)}
+                  </ul>
                 </div>
+              )}
+
+              <dl className="grid grid-cols-2 gap-2">
+                <Fact label="Última compra" value={fmtDay(c.last_order_date)} hint={daysAgo(c.recency_days)} />
+                <Fact label="Primeira compra" value={fmtDay(c.first_purchase_date)} />
+                <Fact label={`Pedidos (${months} meses)`} value={int(c.orders_in_window ?? 0)} hint={`${int(c.orders_count ?? 0)} desde sempre`} />
+                <Fact label={`Gasto (${months} meses)`} value={brl(c.revenue_in_window)} hint={`${brl(c.revenue_total)} desde sempre`} />
+                <Fact label="Valor médio por pedido" value={brlCents(c.aov)} />
+                <Fact label="Pedidos com cupom" value={coupon} />
+                {c.avg_order_interval_days ? (
+                  <Fact label="Compra a cada" value={`${int(c.avg_order_interval_days)} dias, em média`} />
+                ) : null}
+                {c.predicted_next_purchase_date ? (
+                  <Fact label="Próxima compra (estimativa)" value={fmtDay(c.predicted_next_purchase_date)} />
+                ) : null}
+              </dl>
+
+              {info ? (
+                <div className="space-y-1 rounded-md border p-3 text-sm">
+                  <p className="text-muted-foreground">{info.who}</p>
+                  <p><span className="font-medium">Próximo passo: </span>{info.action}</p>
+                  <p className="text-xs text-muted-foreground">{info.why}</p>
+                  <p className="text-xs text-muted-foreground">Cupom: {info.coupon}. Contato: {info.contact}.</p>
+                </div>
+              ) : !c.in_window ? (
+                <div className="space-y-1 rounded-md border p-3 text-sm">
+                  <p className="text-muted-foreground">Sem compra há mais de {months} meses.</p>
+                  <p><span className="font-medium">O que fazer: </span>{RFM_HISTORIC.action}</p>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap gap-2">
+                {wa && (
+                  <Button asChild className="gap-2">
+                    <a href={wa} target="_blank" rel="noopener noreferrer">
+                      <MessageCircle className="h-4 w-4" aria-hidden />
+                      Abrir no WhatsApp
+                    </a>
+                  </Button>
+                )}
+                {c.customer_email && (
+                  <Button asChild variant="outline" className="gap-2">
+                    <a href={`mailto:${c.customer_email}`}>
+                      <Mail className="h-4 w-4" aria-hidden />
+                      Escrever e-mail
+                    </a>
+                  </Button>
+                )}
               </div>
-            )}
-          </div>
-
-          {/* Explanations */}
-          <div className="space-y-2">
-            <h4 className="text-sm font-semibold flex items-center gap-1">
-              <AlertTriangle className="h-4 w-4" /> Por que este segmento?
-            </h4>
-            <div className="space-y-1">
-              {explanations.map((e, i) => (
-                <p key={i} className="text-sm text-muted-foreground">{e}</p>
-              ))}
             </div>
-          </div>
-
-          {/* Recommended Action */}
-          {snapshot.segment_action && (
-            <div className="p-3 rounded-lg bg-primary/5 border border-primary/20">
-              <p className="text-xs font-semibold text-primary mb-1">Ação Recomendada</p>
-              <p className="text-sm">{snapshot.segment_action}</p>
-            </div>
-          )}
-
-          {/* WhatsApp Button */}
-          {whatsappLink && (
-            <Button asChild className="w-full gap-2" variant="default">
-              <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
-                <MessageCircle className="h-4 w-4" />
-                Enviar WhatsApp
-              </a>
-            </Button>
-          )}
-        </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
 }
-
-export { formatWhatsAppLink, segmentMessages };

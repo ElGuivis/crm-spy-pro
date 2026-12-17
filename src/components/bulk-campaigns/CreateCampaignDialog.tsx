@@ -18,10 +18,12 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   integrations: WhatsAppIntegration[];
   onCreated: () => void;
+  /** Abre com este público RFM já escolhido (link da Matriz RFM). */
+  initialRfmAudienceId?: string;
 }
 
-export function CreateCampaignDialog({ open, onOpenChange, integrations, onCreated }: Props) {
-  const f = useCreateCampaignForm({ onCreated, onOpenChange });
+export function CreateCampaignDialog({ open, onOpenChange, integrations, onCreated, initialRfmAudienceId }: Props) {
+  const f = useCreateCampaignForm({ onCreated, onOpenChange, open, initialRfmAudienceId });
 
   const availableVariables = [
     { key: "primeiro_nome", label: "Primeiro Nome", always: true },

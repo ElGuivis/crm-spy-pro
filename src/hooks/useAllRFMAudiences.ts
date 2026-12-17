@@ -9,61 +9,52 @@ export interface RFMAudienceOption {
   member_count: number;
   integration_id: string;
   integration_name?: string;
+  /** Público da base histórica (sem compra dentro da janela): só e-mail, nunca WhatsApp. */
+  email_only: boolean;
+}
+
+function isEmailOnly(rules: unknown): boolean {
+  return !!rules && typeof rules === 'object' && (rules as { in_window?: unknown }).in_window === false;
 }
 
 /**
- * Hook to fetch all RFM audiences across all integrations for the current tenant.
- * Useful for audience selectors in campaigns.
+ * Públicos RFM ativos de todas as lojas do tenant (seletores das campanhas de WhatsApp e de e-mail).
  */
 export function useAllRFMAudiences() {
   const { tenantId } = useAuth();
 
   return useQuery({
     queryKey: ['all-rfm-audiences', tenantId],
-    queryFn: async () => {
+    queryFn: async (): Promise<RFMAudienceOption[]> => {
       if (!tenantId) return [];
 
-      // Get all RFM audiences for this tenant
       const { data: audiences, error } = await supabase
         .from('rfm_audiences')
-        .select(`
-          id,
-          name,
-          description,
-          member_count,
-          integration_id,
-          is_active
-        `)
+        .select('id, name, description, member_count, integration_id, rules')
         .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .order('name');
-
       if (error) throw error;
 
-      // Get integration names
-      const integrationIds = [...new Set((audiences || []).map(a => a.integration_id))];
-      
-      let integrationMap: Record<string, string> = {};
+      const integrationIds = [...new Set((audiences || []).map((a) => a.integration_id))];
+      const integrationMap = new Map<string, string>();
       if (integrationIds.length > 0) {
         const { data: integrations } = await supabase
           .from('integrations')
           .select('id, name')
           .in('id', integrationIds);
-        
-        integrationMap = (integrations || []).reduce((acc, i) => {
-          acc[i.id] = i.name;
-          return acc;
-        }, {} as Record<string, string>);
+        (integrations || []).forEach((i) => integrationMap.set(i.id, i.name));
       }
 
-      return (audiences || []).map(a => ({
+      return (audiences || []).map((a) => ({
         id: a.id,
         name: a.name,
         description: a.description,
         member_count: a.member_count,
         integration_id: a.integration_id,
-        integration_name: integrationMap[a.integration_id] || 'Desconhecido',
-      })) as RFMAudienceOption[];
+        integration_name: integrationMap.get(a.integration_id) || 'Desconhecido',
+        email_only: isEmailOnly(a.rules),
+      }));
     },
     enabled: !!tenantId,
     staleTime: 60_000,

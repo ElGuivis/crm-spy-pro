@@ -1,24 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/contexts/AuthContext';
+import type { RFMAudienceRules } from '@/lib/rfm/types';
 
-export interface AudienceRule {
-  r_min?: number;
-  r_max?: number;
-  f_min?: number;
-  f_max?: number;
-  m_min?: number;
-  m_max?: number;
-  segment_name?: string;
-  churn_risk?: string;
-  min_revenue?: number;
-  max_revenue?: number;
-  min_orders?: number;
-  max_orders?: number;
-  min_aov?: number;
-  max_aov?: number;
-}
+/** Regras de um público RFM (mesmo formato de `rfm_audiences.rules`; os campos antigos seguem valendo). */
+export type AudienceRule = RFMAudienceRules;
 
 export interface RFMAudience {
   id: string;
@@ -35,90 +21,70 @@ export interface RFMAudience {
   updated_at: string;
 }
 
+function asRules(value: unknown): AudienceRule {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as AudienceRule) : {};
+}
+
+/**
+ * Públicos RFM de uma loja: listar, recalcular e excluir. Para criar use `useRFMQuickAudience`, que confere
+ * se o servidor entendeu as regras antes de deixar o público ir para uma campanha.
+ */
 export function useRFMAudiences(integrationId: string) {
-  const { toast } = useToast();
-  const { tenantId } = useAuth();
   const queryClient = useQueryClient();
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['rfm-audiences', integrationId] });
+    queryClient.invalidateQueries({ queryKey: ['all-rfm-audiences'] });
+  };
 
   const { data: audiences, isLoading } = useQuery({
     queryKey: ['rfm-audiences', integrationId],
-    queryFn: async () => {
+    queryFn: async (): Promise<RFMAudience[]> => {
       const { data, error } = await supabase
         .from('rfm_audiences')
         .select('id, tenant_id, integration_id, name, description, rules, member_count, total_revenue, is_active, last_calculated_at, created_at, updated_at')
         .eq('integration_id', integrationId)
         .order('created_at', { ascending: false });
       if (error) throw error;
-      return (data || []) as unknown as RFMAudience[];
+      return (data || []).map((a) => ({ ...a, rules: asRules(a.rules) }));
     },
     enabled: !!integrationId,
   });
 
-  const createAudience = useMutation({
-    mutationFn: async (input: { name: string; description?: string; rules: AudienceRule }) => {
-      if (!tenantId) throw new Error('Tenant not found');
-      const payload = {
-          tenant_id: tenantId,
-          integration_id: integrationId,
-          name: input.name,
-          description: input.description || null,
-          rules: JSON.parse(JSON.stringify(input.rules)),
-        };
-      const { data, error } = await supabase
-        .from('rfm_audiences')
-        .insert([payload])
-        .select()
-        .single();
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rfm-audiences', integrationId] });
-      toast({ title: 'Audiência criada' });
-    },
-    onError: (e: Error) => {
-      toast({ title: 'Erro ao criar audiência', description: e.message, variant: 'destructive' });
-    },
-  });
-
   const deleteAudience = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('rfm_audiences')
-        .delete()
-        .eq('id', id);
+      const { error } = await supabase.from('rfm_audiences').delete().eq('id', id);
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rfm-audiences', integrationId] });
-      toast({ title: 'Audiência excluída' });
+      invalidate();
+      toast.success('Público excluído');
     },
+    onError: (e: Error) => toast.error('Não deu para excluir o público', { description: e.message }),
   });
 
   const recalculateAudience = useMutation({
     mutationFn: async (audience: RFMAudience) => {
-      // Recalculo no servidor: uma chamada so (antes eram centenas de requisicoes do navegador)
+      // Recálculo no servidor: uma chamada só
       const { data, error } = await supabase.rpc('rfm_refresh_audience', { p_audience_id: audience.id });
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       return { count: Number(row?.member_count ?? 0), revenue: Number(row?.total_revenue ?? 0) };
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['rfm-audiences', integrationId] });
-      toast({ title: 'Audiência recalculada', description: `${data.count} membros encontrados` });
+      invalidate();
+      toast.success('Público atualizado', { description: `${data.count.toLocaleString('pt-BR')} clientes agora.` });
     },
-    onError: (e: Error) => {
-      toast({ title: 'Erro ao recalcular', description: e.message, variant: 'destructive' });
-    },
+    onError: (e: Error) => toast.error('Não deu para atualizar o público', { description: e.message }),
   });
 
   return {
     audiences: audiences || [],
     isLoading,
-    createAudience: createAudience.mutate,
-    isCreating: createAudience.isPending,
     deleteAudience: deleteAudience.mutate,
+    isDeleting: deleteAudience.isPending,
     recalculateAudience: recalculateAudience.mutate,
     isRecalculating: recalculateAudience.isPending,
+    /** Id do público sendo recalculado agora (spinner só na linha certa). */
+    recalculatingId: recalculateAudience.isPending ? recalculateAudience.variables?.id ?? null : null,
   };
 }

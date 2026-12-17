@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -18,9 +19,11 @@ interface EmailCampaignFormDialogProps {
   onOpenChange: (open: boolean) => void;
   campaignId?: string;
   defaultValues?: Partial<CampaignFormData>;
+  /** Campanha nova já com este público RFM escolhido (link da Matriz RFM). */
+  initialRfmAudienceId?: string;
 }
 
-export function EmailCampaignFormDialog({ open, onOpenChange, campaignId, defaultValues }: EmailCampaignFormDialogProps) {
+export function EmailCampaignFormDialog({ open, onOpenChange, campaignId, defaultValues, initialRfmAudienceId }: EmailCampaignFormDialogProps) {
   const {
     draftKey, form, templates, emailIntegrations, totalSenders,
     emailContent, activeTab, setActiveTab,
@@ -30,6 +33,13 @@ export function EmailCampaignFormDialog({ open, onOpenChange, campaignId, defaul
     setIsDirty, loadingTemplate, isPending,
     handleClose, handleForceClose, onSubmit, handleEditorChange,
   } = useEmailCampaignForm({ open, onOpenChange, campaignId, defaultValues });
+
+  // roda depois da limpeza de "campanha nova" do hook (mesma abertura), então o público escolhido fica
+  useEffect(() => {
+    if (!open || campaignId || !initialRfmAudienceId) return;
+    setAudienceType("rfm");
+    setAudienceReference({ rfm_audience_id: initialRfmAudienceId });
+  }, [open, campaignId, initialRfmAudienceId, setAudienceType, setAudienceReference]);
 
   return (
     <>

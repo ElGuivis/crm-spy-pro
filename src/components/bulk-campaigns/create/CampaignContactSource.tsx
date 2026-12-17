@@ -74,7 +74,9 @@ export function CampaignContactSource({
                 <SelectTrigger><SelectValue placeholder="Selecione uma audiência RFM" /></SelectTrigger>
                 <SelectContent>
                   {rfmAudiences.map((aud) => (
-                    <SelectItem key={aud.id} value={aud.id}>{aud.name} ({aud.member_count} membros) — {aud.integration_name}</SelectItem>
+                    <SelectItem key={aud.id} value={aud.id} disabled={aud.email_only}>
+                      {aud.name} ({aud.member_count} membros) — {aud.integration_name}{aud.email_only ? " (só e-mail)" : ""}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>

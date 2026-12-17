@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { RFMIntegrationSelector } from '@/components/rfm/RFMIntegrationSelector';
 import { RFMDashboard } from '@/components/rfm/RFMDashboard';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { RFMSourceType } from '@/hooks/useRFMSettings';
 
 const RFMPage = () => {
   const { integrationId } = useParams<{ integrationId: string }>();
@@ -34,14 +35,15 @@ const RFMPage = () => {
 
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
+      <div className="space-y-6 p-4 sm:p-6" aria-busy="true">
         <Skeleton className="h-10 w-64" />
         <Skeleton className="h-96 w-full" />
       </div>
     );
   }
 
-  const sourceType = integration?.type === 'bling' ? 'bling' : 'loja_integrada';
+  // Bling aparece como 'bling' (atual) ou 'bling_v3' (antigo); o resto é Loja Integrada
+  const sourceType: RFMSourceType = integration?.type === 'bling' || integration?.type === 'bling_v3' ? 'bling' : 'loja_integrada';
 
   return <RFMDashboard integrationId={integrationId} sourceType={sourceType} integrationName={integration?.name || ''} />;
 };

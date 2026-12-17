@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -14,6 +15,7 @@ import { EmailTemplateFormDialog } from "@/components/email-marketing/EmailTempl
 import { SuppressionListManager } from "@/components/email-marketing/SuppressionListManager";
 import { useEmailCampaigns } from "@/hooks/useEmailCampaigns";
 import { useSuppressionList } from "@/hooks/useSuppressionList";
+import { RFM_AUDIENCE_PARAM } from "@/components/rfm/actions/rfmActionsLib";
 
 const StatCard = ({
   title,
@@ -53,6 +55,17 @@ export default function EmailMarketing() {
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [editingCampaignId, setEditingCampaignId] = useState<string | undefined>();
   const [editingTemplateId, setEditingTemplateId] = useState<string | undefined>();
+  // ?rfmAudience=<id> (botões da Matriz RFM): abre "Nova Campanha" já com o público escolhido e limpa a URL
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rfmParam = searchParams.get(RFM_AUDIENCE_PARAM);
+  const [presetRfmAudience, setPresetRfmAudience] = useState<string | undefined>();
+  useEffect(() => {
+    if (!rfmParam) return;
+    setPresetRfmAudience(rfmParam);
+    setEditingCampaignId(undefined);
+    setCampaignDialogOpen(true);
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete(RFM_AUDIENCE_PARAM); return next; }, { replace: true });
+  }, [rfmParam, setSearchParams]);
 
   const { data: allCampaigns, isLoading: loadingAll } = useEmailCampaigns();
   const { data: draftCampaigns, isLoading: loadingDraft } = useEmailCampaigns({ status: 'draft' });
@@ -75,6 +88,7 @@ export default function EmailMarketing() {
     if (!open) {
       setCampaignDialogOpen(false);
       setEditingCampaignId(undefined);
+      setPresetRfmAudience(undefined);
     } else {
       setCampaignDialogOpen(true);
     }
@@ -213,6 +227,7 @@ export default function EmailMarketing() {
           open={campaignDialogOpen}
           onOpenChange={handleCloseCampaignDialog}
           campaignId={editingCampaignId}
+          initialRfmAudienceId={presetRfmAudience}
         />
 
         <EmailTemplateFormDialog

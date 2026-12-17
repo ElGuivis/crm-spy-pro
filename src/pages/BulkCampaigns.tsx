@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Send, Plus, Loader2, Coins, Archive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTokens } from "@/contexts/TokenContext";
@@ -14,6 +15,7 @@ import { EditCampaignMessageDialog } from "@/components/bulk-campaigns/EditCampa
 import { ABTestBulkDialog } from "@/components/bulk-campaigns/ABTestBulkDialog";
 import { useBulkCampaigns } from "@/hooks/useBulkCampaigns";
 import type { Campaign } from "@/components/bulk-campaigns/types";
+import { RFM_AUDIENCE_PARAM } from "@/components/rfm/actions/rfmActionsLib";
 
 const BulkCampaignsPage = () => {
   const { balance } = useTokens();
@@ -21,6 +23,16 @@ const BulkCampaignsPage = () => {
   const [editCampaign, setEditCampaign] = useState<Campaign | null>(null);
   const [abTestCampaign, setAbTestCampaign] = useState<Campaign | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  // ?rfmAudience=<id> (botões da Matriz RFM): abre a criação já com o público escolhido e limpa a URL
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rfmParam = searchParams.get(RFM_AUDIENCE_PARAM);
+  const [presetRfmAudience, setPresetRfmAudience] = useState<string | undefined>();
+  useEffect(() => {
+    if (!rfmParam) return;
+    setPresetRfmAudience(rfmParam);
+    setCreateOpen(true);
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete(RFM_AUDIENCE_PARAM); return next; }, { replace: true });
+  }, [rfmParam, setSearchParams]);
   const {
     campaigns, integrations, loading,
     loadCampaigns, loadIntegrations,
@@ -110,9 +122,10 @@ const BulkCampaignsPage = () => {
 
       <CreateCampaignDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(o) => { setCreateOpen(o); if (!o) setPresetRfmAudience(undefined); }}
         integrations={integrations}
         onCreated={loadCampaigns}
+        initialRfmAudienceId={presetRfmAudience}
       />
 
       <CampaignDetailsDialog
