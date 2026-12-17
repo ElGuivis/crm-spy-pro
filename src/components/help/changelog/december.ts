@@ -3,6 +3,16 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.15.0',
+    date: '17 Dez 2026',
+    items: [
+      { type: 'feature', text: 'Catálogo WhatsApp: escolha o que vai junto da foto (nome, preço, tamanhos disponíveis, código) com prévia da legenda. A escolha fica salva e vale na página do catálogo e no botão de catálogo da conversa; tudo desligado manda só a foto' },
+      { type: 'fix', text: 'Catálogo na conversa: a colagem com 2 ou 3 fotos já chegava ao cliente, mas o histórico mostrava só a 1ª foto. Agora o histórico mostra a própria colagem (e cada foto, quando vão separadas)' },
+      { type: 'improvement', text: 'Proteção do número de WhatsApp: as automações respeitam um limite por dia em cada número (lembretes e promoções; aniversário e reativação têm limite próprio) e saem com intervalos maiores. Avisos de pedido continuam saindo normalmente' },
+      { type: 'improvement', text: 'Quando o número volta depois de cair, ele fica 3 dias só com avisos de pedido, devagar, para o WhatsApp não bloquear de novo. Aniversário, carrinho e reativação esperam esse período' },
+    ],
+  },
+  {
     version: '4.14.0',
     date: '17 Dez 2026',
     items: [
