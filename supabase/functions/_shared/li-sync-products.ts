@@ -5,14 +5,12 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { createLogger } from "./correlation.ts";
+import { fetchAndSaveLiProduct, findMissingLiParents, jsonStock } from "./li-sync-product-save.ts";
 const log = createLogger("li-sync-products", "shared");
 
 type ServiceClient = SupabaseClient;
 
 const LI_API_BASE = "https://api.awsli.com.br/v1";
-
-/** estoque_quantidade do JSON do produto ("2.000" ou 2) → número ≥ 0 */
-const jsonStock = (v: unknown): number => Math.max(Number(v) || 0, 0);
 
 /** Produtos por rodada: os mais antigos primeiro, então a rodada seguinte continua de onde esta parou. */
 export const PRODUCT_UPDATE_BATCH = 100;
@@ -213,93 +211,28 @@ export async function syncNewProducts(
     // Fetch and save each new product
     for (const productItem of newProducts) {
       try {
-        const productRes = await fetch(`${LI_API_BASE}/produto/${productItem.id}`, {
-          headers: { 'Authorization': authHeader }
-        });
-
-        if (!productRes.ok) {
-          errors.push(`Product ${productItem.id}: API ${productRes.status}`);
-          continue;
-        }
-
-        const product = await productRes.json();
-
-        // Get image URL
-        let imagemUrl = null;
-        if (product.imagem_principal) {
-          const imgMatch = product.imagem_principal.match?.(/\/produto_imagem\/(\d+)/);
-          if (imgMatch) {
-            try {
-              const imgRes = await fetch(`${LI_API_BASE}/produto_imagem/${imgMatch[1]}`, {
-                headers: { 'Authorization': authHeader }
-              });
-              if (imgRes.ok) {
-                const imgData = await imgRes.json();
-                imagemUrl = imgData.grande || imgData.media || imgData.pequena;
-              }
-            } catch (e) {
-              log.info(`[PRODUCTS] Could not fetch image for ${product.id}`);
-            }
-          }
-        }
-
-        // Estoque: /produto_estoque/{id}; se falhar, o estoque_quantidade do próprio produto (antes ficava 0)
-        let estoqueQuantidade = jsonStock(product.estoque_quantidade);
-        let estoqueGerenciado = product.estoque_gerenciado === true;
-        try {
-          const stockResponse = await fetch(`${LI_API_BASE}/produto_estoque/${product.id}`, {
-            headers: { 'Authorization': authHeader }
-          });
-          
-          if (stockResponse.ok) {
-            const stockData = await stockResponse.json();
-            estoqueGerenciado = stockData.gerenciado === true;
-            // Use quantidade_disponivel (available for sale) as primary
-            estoqueQuantidade = stockData.quantidade_disponivel ?? stockData.quantidade ?? 0;
-            log.info(`[PRODUCTS] Stock for ${product.nome}: ${estoqueQuantidade} (gerenciado: ${estoqueGerenciado})`);
-          }
-          
-          // Small delay to avoid rate limiting
-          await new Promise(r => setTimeout(r, 25));
-        } catch (stockError) {
-          log.error(`[PRODUCTS] Error fetching stock for ${product.id}:`, stockError);
-        }
-
-        // Extract parent product ID
-        let produtoPaiId = null;
-        if (product.pai) {
-          const paiMatch = product.pai.match?.(/\/produto\/(\d+)/);
-          if (paiMatch) {
-            produtoPaiId = parseInt(paiMatch[1], 10);
-          }
-        }
-
-        await supabase
-          .from('li_products')
-          .upsert({
-            loja_integrada_product_id: product.id,
-            tenant_id: tenantId,
-            integration_id: integrationId,
-            name: product.nome || 'Sem nome',
-            sku: product.sku || null,
-            price: product.preco_cheio ? parseFloat(product.preco_cheio) : null,
-            promotional_price: product.preco_promocional ? parseFloat(product.preco_promocional) : null,
-            cost_price: product.preco_custo ? parseFloat(product.preco_custo) : null,
-            stock: estoqueQuantidade,
-            stock_managed: estoqueGerenciado,
-            active: product.ativo !== false,
-            image_url: imagemUrl,
-            raw_json: product,
-            updated_at_remote: product.data_modificacao || null,
-            updated_at_local: new Date().toISOString(),
-          }, { onConflict: 'integration_id,loja_integrada_product_id' });
-
+        const name = await fetchAndSaveLiProduct(supabase, authHeader, tenantId, integrationId, Number(productItem.id));
         synced++;
-        log.info(`[PRODUCTS] ✓ Synced: ${product.nome} (${product.id})`);
+        log.info(`[PRODUCTS] ✓ Synced: ${name} (${productItem.id})`);
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Unknown error';
         errors.push(`Product ${productItem.id}: ${msg}`);
       }
+    }
+
+    // Pais que faltam (lançamento com mais de 50 itens: as variações enchem a 1ª página e o pai nunca entrava)
+    try {
+      for (const parentId of await findMissingLiParents(supabase, integrationId, products)) {
+        try {
+          const name = await fetchAndSaveLiProduct(supabase, authHeader, tenantId, integrationId, parentId);
+          synced++;
+          log.info(`[PRODUCTS] ✓ Pai que faltava: ${name} (${parentId})`);
+        } catch (e) {
+          errors.push(`Parent ${parentId}: ${e instanceof Error ? e.message : 'Unknown error'}`);
+        }
+      }
+    } catch (e) {
+      errors.push(`Missing parents: ${e instanceof Error ? e.message : 'Unknown error'}`);
     }
 
     log.info(`[PRODUCTS] Sync complete: ${synced} new products`);
