@@ -9,8 +9,11 @@ import { recordMetrics, startTimer } from "../_shared/metrics.ts";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { refundMessageToken } from "../_shared/token-refund.ts";
+import { evolutionMediaBody, metaMediaBody, queuedMediaOf } from "../_shared/chat-attachment.ts";
 
 const MAX_ATTEMPTS = 5;
+/** Link assinado do anexo: a Evolution/Meta baixa o arquivo na hora do envio. */
+const MEDIA_LINK_SECONDS = 15 * 60;
 
 /** Linha da fila com o canal embutido (whatsapp_channels: um por item, não lista). */
 type OutboundChannel = { id: string; provider: string; provider_account_id: string | null; access_token: string | null };
@@ -101,8 +104,17 @@ serve(async (req) => {
           continue;
         }
 
-        const payload = item.payload_json as { text?: string; content?: string; quoted_message_id?: string; metadata?: Record<string, unknown> };
+        const payload = item.payload_json as { text?: string; content?: string; quoted_message_id?: string; metadata?: Record<string, unknown>; media?: unknown };
         let sendResult: SendResult;
+        // Anexo do atendente: link assinado do bucket privado (o provedor baixa o arquivo por ele)
+        const media = queuedMediaOf(payload.media);
+        let mediaUrl = '';
+        if (media) {
+          const signed = await supabase.storage.from('chat-media').createSignedUrl(media.path, MEDIA_LINK_SECONDS);
+          if (signed.error || !signed.data?.signedUrl) throw new Error(`Anexo não encontrado no armazenamento: ${signed.error?.message ?? 'sem link'}`);
+          mediaUrl = signed.data.signedUrl;
+        }
+        const caption = payload.text || payload.content || '';
 
         if (providerName === 'evolution') {
           if (!evolutionApiUrl || !evolutionApiKey) throw new Error('Evolution API not configured');
@@ -113,23 +125,24 @@ serve(async (req) => {
           const toPhone = item.to_phone_e164;
           const isLid = toPhone.includes('@lid');
 
-          const body: Record<string, unknown> = {
-            number: isLid ? toPhone : formatPhoneNumber(toPhone),
-            text: payload.text || payload.content,
-          };
+          const number = isLid ? toPhone : formatPhoneNumber(toPhone);
+          const body: Record<string, unknown> = media
+            ? evolutionMediaBody(number, media, mediaUrl, caption)
+            : { number, text: payload.text || payload.content };
 
-          if (isLid && payload.quoted_message_id) {
+          if (isLid && payload.quoted_message_id && !media) {
             body.quoted = {
               key: { remoteJid: toPhone.includes('@') ? toPhone : `${toPhone}@lid`, id: payload.quoted_message_id },
               message: { conversation: "" },
             };
           }
 
-          const response = await fetch(`${baseUrl}/message/sendText/${instanceName}`, {
+          // mídia: a Evolution baixa o arquivo e sobe no WhatsApp antes de responder (vídeo de 16 MB leva mais)
+          const response = await fetch(`${baseUrl}/message/${media ? 'sendMedia' : 'sendText'}/${instanceName}`, {
             method: 'POST',
             headers: { 'apikey': evolutionApiKey, 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(25000),
+            signal: AbortSignal.timeout(media ? 90000 : 25000),
           });
 
           sendResult = await response.json();
@@ -145,12 +158,14 @@ serve(async (req) => {
           const response = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to: item.to_phone_e164.replace(/\D/g, ''),
-              type: 'text',
-              text: { body: payload.text || payload.content },
-            }),
+            body: JSON.stringify(media
+              ? metaMediaBody(item.to_phone_e164.replace(/\D/g, ''), media, mediaUrl, caption)
+              : {
+                messaging_product: 'whatsapp',
+                to: item.to_phone_e164.replace(/\D/g, ''),
+                type: 'text',
+                text: { body: payload.text || payload.content },
+              }),
           });
 
           sendResult = await response.json();

@@ -4,15 +4,19 @@ import { requireUserAuth } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
+import { messageTypeFor, parseAttachment, placeholderFor, type QueuedMedia } from "../_shared/chat-attachment.ts";
 
 interface SendMessagePayload {
   conversation_id: string;
-  content: string;
+  /** Texto da mensagem; com anexo é a legenda (pode vir vazio). */
+  content?: string;
   sender_id?: string;
   sender_name?: string;
   direction?: string;
   /** Id gerado pelo painel a cada clique em enviar: o mesmo id nao cria segunda mensagem. */
   client_message_id?: string;
+  /** Anexo ja enviado pelo painel ao bucket chat-media (<tenant>/<conversa>/out/<arquivo>); content vira a legenda. */
+  attachment?: { path: string; mime: string; name?: string; size?: number };
 }
 
 serve(async (req) => {
@@ -34,11 +38,13 @@ serve(async (req) => {
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     const payload: SendMessagePayload = await req.json();
-    const { conversation_id, content, sender_id, sender_name, direction = 'outbound', client_message_id } = payload;
+    const { conversation_id, sender_id, sender_name, direction = 'outbound', client_message_id } = payload;
+    const content = typeof payload.content === 'string' ? payload.content : '';
+    const hasAttachment = payload.attachment != null;
 
-    log.info('📤 Send message request:', { conversation_id, content: content.substring(0, 50) + '...' });
+    log.info('📤 Send message request:', { conversation_id, content: content.substring(0, 50) + '...', attachment: hasAttachment });
 
-    if (!conversation_id || !content) {
+    if (!conversation_id || (!content.trim() && !hasAttachment)) {
       return new Response(JSON.stringify({ error: 'conversation_id and content are required' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -66,6 +72,21 @@ serve(async (req) => {
       req,
       '*, contact:contacts(id, phone, name, metadata), integration:integrations(id, metadata, status)'
     );
+
+    // Anexo: so da pasta desta conversa, e o arquivo tem de existir (o painel sobe antes de chamar)
+    let media: QueuedMedia | null = null;
+    if (hasAttachment) {
+      const bad = (error: string) => new Response(JSON.stringify({ error }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      if (direction === 'internal_note') return bad('Nota interna não leva anexo');
+      const parsed = parseAttachment(payload.attachment, conversation.tenant_id, conversation_id);
+      if (!parsed.ok) return bad(parsed.error);
+      if (parsed.media.kind === 'audio' && content.trim()) return bad('Áudio vai sem legenda: mande o texto numa mensagem separada');
+      const probe = await supabase.storage.from('chat-media').createSignedUrl(parsed.media.path, 60);
+      if (probe.error) return bad('Arquivo do anexo não encontrado. Tente anexar de novo.');
+      media = parsed.media;
+    }
+    const caption = content.trim();
+    const storedContent = media ? (caption || placeholderFor(media.kind, media.file_name)) : content;
 
     // Idempotencia: mesmo clique reenviado (duplo clique, retry de rede) devolve a mensagem que ja existe.
     const clientId = typeof client_message_id === 'string' && client_message_id.length <= 80 ? client_message_id : null;
@@ -155,12 +176,17 @@ serve(async (req) => {
         tenant_id: conversation.tenant_id,
         sender_type: 'agent',
         sender_id: sender_id || null,
-        content,
-        content_type: 'text',
+        content: storedContent,
+        content_type: media ? media.kind : 'text',
         status: 'queued',
         direction: 'outbound',
-        type: 'text',
-        metadata: { agent_name: sender_name || 'Atendente', ...(clientId ? { client_message_id: clientId } : {}) },
+        type: media ? messageTypeFor(media.kind) : 'text',
+        media_url: media ? media.path : null,
+        metadata: {
+          agent_name: sender_name || 'Atendente',
+          ...(clientId ? { client_message_id: clientId } : {}),
+          ...(media ? { media_mime: media.mime, media_name: media.file_name } : {}),
+        },
       })
       .select()
       .single();
@@ -191,8 +217,9 @@ serve(async (req) => {
         channel_id: channelId,
         to_phone_e164: phoneToUse,
         payload_json: {
-          text: content,
-          quoted_message_id: shouldUseReply ? conversation.last_incoming_message_id : null,
+          text: media ? caption : content,
+          ...(media ? { media } : {}),
+          quoted_message_id: shouldUseReply && !media ? conversation.last_incoming_message_id : null,
           metadata: { agent_name: sender_name || 'Atendente' },
         },
         status: 'pending',
