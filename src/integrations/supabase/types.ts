@@ -14883,6 +14883,7 @@ export type Database = {
       get_catalog_products: {
         Args: { p_integration_id: string }
         Returns: {
+          brand: string
           created_at: string
           id: string
           images: string[]
