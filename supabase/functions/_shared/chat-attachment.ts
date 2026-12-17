@@ -51,8 +51,9 @@ export function placeholderFor(kind: AttachmentKind, fileName: string): string {
 /** Nome mostrado ao cliente: sem pasta nem caractere de controle, até 120 letras, sempre com extensão. */
 export function safeFileName(name: string | null | undefined, mime: string): string {
   const base = (name ?? "").split(/[\\/]/).pop() ?? "";
-  // deno-lint-ignore no-control-regex
-  let clean = base.replace(/[\u0000-\u001f<>:"|?*]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+  // sem caractere de controle (código < 32) nem os proibidos em nome de arquivo
+  let clean = [...base].filter((ch) => ch.charCodeAt(0) >= 32 && !'<>:"|?*'.includes(ch)).join("")
+    .replace(/\s+/g, " ").trim().slice(0, 120);
   if (!clean) clean = "arquivo";
   if (!/\.[a-z0-9]{1,5}$/i.test(clean)) {
     const ext = DOC_EXT[mime.toLowerCase()] ?? AUDIO_EXT[mime.toLowerCase()] ?? mime.split("/")[1]?.replace(/[^a-z0-9]/gi, "").slice(0, 5);
