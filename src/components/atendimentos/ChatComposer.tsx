@@ -8,12 +8,13 @@ import { TemplatePicker } from "./TemplatePicker";
 import { ComposerCatalogButton } from "./catalog-picker/ComposerCatalogButton";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-
-import { createLogger } from '@/lib/logger';
-const log = createLogger('ChatComposer');
+import { useComposerAI } from "@/hooks/useComposerAI";
+import { useSendAttachment } from "@/hooks/useSendAttachment";
+import { MAX_ATTACHMENT_BYTES, attachmentKind, fileMime, formatBytes } from "@/lib/chat-attachments";
+import { AttachMenu } from "./attachments/AttachMenu";
+import { AttachmentPreview } from "./attachments/AttachmentPreview";
 
 interface ChatComposerProps {
   /** Se devolver uma promessa que falha, o texto volta para a caixa (antes sumia e parecia enviado). */
@@ -35,68 +36,44 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
   const [text, setText] = useState('');
   const [isNote, setIsNote] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [isSuggesting, setIsSuggesting] = useState(false);
-  const [isTranslating, setIsTranslating] = useState(false);
+  const [attachment, setAttachment] = useState<File | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isMobile = useIsMobile();
-  const dropZoneRef = useRef<HTMLDivElement>(null);
+  const sendAttachment = useSendAttachment();
+  const fillFromAI = useCallback((value: string) => { setText(value); textareaRef.current?.focus(); }, []);
+  const { suggest: handleAISuggest, translate: handleTranslate, isSuggesting, isTranslating } = useComposerAI(conversationId, tenantId, fillFromAI);
 
-  const handleAISuggest = useCallback(async () => {
-    if (!conversationId || !tenantId) return;
-    setIsSuggesting(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('ai-assist', {
-        body: { action: 'suggest', conversation_id: conversationId, tenant_id: tenantId },
-      });
-      if (error) throw error;
-      if (data?.error === 'no_ai_provider') {
-        toast.error('Configure um provedor de IA nas Integrações.');
-        return;
-      }
-      if (data?.result) {
-        setText(data.result);
-        textareaRef.current?.focus();
-        toast.success('Sugestão gerada pela IA');
-      }
-    } catch (err) {
-      log.error('AI suggest error:', err);
-      toast.error('Erro ao gerar sugestão');
-    } finally {
-      setIsSuggesting(false);
+  /** Arquivo escolhido (menu, arrastar ou colar): fica na prévia até apertar enviar. */
+  const pickFile = useCallback((file: File) => {
+    // foto grande é reduzida antes de subir; o resto tem de caber nos 16 MB
+    if (attachmentKind(fileMime(file)) !== 'image' && file.size > MAX_ATTACHMENT_BYTES) {
+      toast.error(`Arquivo de ${formatBytes(file.size)}: o limite é 16 MB`, { description: 'Para vídeo, grave um mais curto.' });
+      return;
     }
-  }, [conversationId, tenantId]);
-
-  const handleTranslate = useCallback(async () => {
-    if (!conversationId || !tenantId) return;
-    setIsTranslating(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('ai-assist', {
-        body: { action: 'translate', conversation_id: conversationId, tenant_id: tenantId },
-      });
-      if (error) throw error;
-      if (data?.error === 'no_ai_provider') {
-        toast.error('Configure um provedor de IA nas Integrações.');
-        return;
-      }
-      if (data?.result) {
-        toast.info(`Tradução: ${data.result}`);
-      }
-    } catch (err) {
-      log.error('Translate error:', err);
-      toast.error('Erro ao traduzir');
-    } finally {
-      setIsTranslating(false);
-    }
-  }, [conversationId, tenantId]);
+    setAttachment(file);
+    textareaRef.current?.focus();
+  }, []);
 
   const handleSend = useCallback(() => {
     const trimmed = text.trim();
+    if (attachment && conversationId) {
+      if (isNote) { toast.info('Nota interna não leva anexo. Tire o anexo ou volte para mensagem.'); return; }
+      const file = attachment;
+      const audio = attachmentKind(fileMime(file)) === 'audio'; // áudio do WhatsApp não tem legenda: o texto vai depois
+      setAttachment(null);
+      setText('');
+      sendAttachment.mutateAsync({ conversationId, file, caption: audio ? '' : trimmed }).then(
+        () => { if (audio && trimmed) Promise.resolve(onSend(trimmed, 'outbound')).catch(() => setText((cur) => cur || trimmed)); },
+        () => { setAttachment((cur) => cur ?? file); setText((cur) => cur || trimmed); }, // não saiu: volta tudo para a caixa
+      );
+      return;
+    }
     if (!trimmed) return;
     setText('');
     textareaRef.current?.focus();
     // não foi enviada: o texto volta para a caixa (o motivo aparece no aviso de erro do envio)
     Promise.resolve(onSend(trimmed, isNote ? 'internal_note' : 'outbound')).catch(() => setText((cur) => cur || trimmed));
-  }, [text, isNote, onSend]);
+  }, [text, isNote, onSend, attachment, conversationId, sendAttachment]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Enter envia no computador; no celular ele quebra a linha (enviar fica no botão), para não mandar mensagem sem querer
@@ -151,31 +128,26 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
     setIsDragOver(false);
   }, []);
 
-  const handleDrop = useCallback(async (e: React.DragEvent) => {
+  const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
+    const file = e.dataTransfer.files?.[0]; // um arquivo por vez
+    if (file) pickFile(file);
+  }, [pickFile]);
 
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length === 0) return;
-
-    const file = files[0]; // Handle first file
-    const maxSize = 10 * 1024 * 1024; // 10MB
-
-    if (file.size > maxSize) {
-      toast.error('Arquivo muito grande (máx. 10MB)');
-      return;
-    }
-
-    // For now, show a toast that file upload is coming soon
-    toast.info(`📎 Envio de arquivos em breve! (${file.name})`);
-  }, []);
+  // Ctrl+V de uma foto (print, imagem copiada) vira anexo
+  const handlePaste = useCallback((e: React.ClipboardEvent) => {
+    const file = e.clipboardData.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    pickFile(file);
+  }, [pickFile]);
 
   const showMetaTemplates = channelProvider === 'meta' && channelWabaId;
 
   return (
     <div
-      ref={dropZoneRef}
       className={cn("border-t bg-card relative transition-colors", isDragOver && "bg-primary/5 border-primary/30")}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -239,14 +211,7 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
           onSendNote={(note) => { Promise.resolve(onSend(note, 'internal_note')).catch(() => { /* o erro já aparece no aviso do envio */ }); }}
         />
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-9 w-9 md:h-7 md:w-7" disabled>
-              <Paperclip className="h-3.5 w-3.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top" className="text-xs">Anexar arquivo (em breve)</TooltipContent>
-        </Tooltip>
+        <AttachMenu onPick={pickFile} disabled={disabled || isNote || !conversationId || sendAttachment.isPending} isMobile={isMobile} />
 
         {/* AI divider */}
         <div className="w-px h-4 bg-border mx-0.5" />
@@ -290,6 +255,11 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
         </div>
       </div>
 
+      {attachment && <AttachmentPreview file={attachment} sending={false} onRemove={() => setAttachment(null)} />}
+      {sendAttachment.isPending && sendAttachment.variables && (
+        <AttachmentPreview file={sendAttachment.variables.file} sending onRemove={() => {}} />
+      )}
+
       {/* Input area */}
       <div className="composer-safe-bottom flex gap-2 items-end px-3 pt-1">
         <Textarea
@@ -297,7 +267,8 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={isNote ? (isMobile ? "Nota interna..." : "Escreva uma nota interna... (Esc para cancelar)") : (isMobile ? "Mensagem" : "Digite uma mensagem... (/ para focar)")}
+          onPaste={handlePaste}
+          placeholder={attachment && !isNote ? (attachmentKind(fileMime(attachment)) === 'audio' ? "Mensagem (vai depois do áudio)" : "Legenda (opcional)") : isNote ? (isMobile ? "Nota interna..." : "Escreva uma nota interna... (Esc para cancelar)") : (isMobile ? "Mensagem" : "Digite uma mensagem... (/ para focar)")}
           disabled={disabled}
           className={cn(
             "min-h-[40px] max-h-[120px] min-w-0 resize-none text-base md:text-sm transition-colors",
@@ -308,8 +279,9 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
         <Button
           size="icon"
           onClick={handleSend}
-          disabled={disabled || !text.trim()}
-          className={cn("shrink-0 h-11 w-11 md:h-9 md:w-9 transition-all", text.trim() && "shadow-sm")}
+          disabled={disabled || (!text.trim() && !attachment) || sendAttachment.isPending}
+          className={cn("shrink-0 h-11 w-11 md:h-9 md:w-9 transition-all", (text.trim() || attachment) && "shadow-sm")}
+          aria-label={attachment ? "Enviar anexo" : "Enviar mensagem"}
         >
           <Send className="h-4 w-4" />
         </Button>

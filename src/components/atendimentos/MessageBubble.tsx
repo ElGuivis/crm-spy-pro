@@ -4,6 +4,9 @@ import { format } from "date-fns";
 import { MessageMedia } from "./MessageMedia";
 import { Check, CheckCheck, Clock, AlertCircle, StickyNote, Bot } from "lucide-react";
 
+/** Texto gravado quando a mídia veio sem legenda: com a foto/vídeo/áudio na tela, não precisa repetir. */
+const MEDIA_PLACEHOLDER = /^\[(Imagem|Vídeo|Áudio|Documento)\]$/;
+
 interface MessageBubbleProps {
   message: Message;
 }
@@ -71,7 +74,9 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           </span>
         )}
         {message.media_url && <MessageMedia path={message.media_url} contentType={message.content_type} />}
-        <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>
+        {!(message.media_url && MEDIA_PLACEHOLDER.test(message.content)) && (
+          <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>
+        )}
         {message.status === "failed" && <p className="text-xs mt-1 text-destructive-foreground/90 bg-destructive/80 rounded px-1.5 py-0.5 inline-block">Não entregue{message.error_json && typeof (message.error_json as { code?: string }).code === "string" && (message.error_json as { code?: string }).code === "recipient_unreachable" ? " (número sem WhatsApp)" : ""}</p>}
         <div className={cn("flex items-center gap-1 mt-1", isOutbound ? "justify-end" : "justify-start")}>
           <span className={cn("text-xs", isOutbound ? "text-primary-foreground/70" : "text-muted-foreground")}>{time}</span>
