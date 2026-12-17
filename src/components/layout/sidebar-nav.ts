@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Plug, Settings, Headset, Zap,
   ShoppingCart, UserCircle, Package, Ticket, UsersRound, Coins,
-  Truck, Megaphone, Grid3X3, BookImage, Mail, Activity, Instagram, Star, ShoppingBasket, Target,
+  Truck, Megaphone, Grid3X3, BookImage, Mail, Activity, Instagram, Star, ShoppingBasket, Target, Printer, PackageSearch,
 } from "lucide-react";
 
 export interface NavItem {
@@ -14,6 +14,8 @@ export interface NavItem {
   permissionKey?: string;
   children?: NavItem[];
   isCollapsible?: boolean;
+  /** grupo começa aberto (o usuário ainda pode fechar) */
+  defaultExpanded?: boolean;
 }
 
 export interface NavGroup {
@@ -38,7 +40,13 @@ export const navGroups: NavGroup[] = [
       { icon: Package, label: "Produtos", href: "/products", permissionKey: "products" },
       { icon: Ticket, label: "Cupons", href: "/coupons", permissionKey: "coupons" },
       { icon: Star, label: "Fidelidade", href: "/fidelidade", permissionKey: "coupons" },
-      { icon: Truck, label: "Envios", href: "/envios", permissionKey: "sales" },
+      {
+        icon: Truck, label: "Envios", permissionKey: "sales", isCollapsible: true, defaultExpanded: true,
+        children: [
+          { icon: PackageSearch, label: "Acompanhar envios", href: "/envios", permissionKey: "sales" },
+          { icon: Printer, label: "Imprimir etiquetas", href: "/envios/etiquetas", permissionKey: "sales" },
+        ],
+      },
       { icon: BookImage, label: "Catálogo WhatsApp", href: "/catalogo-whatsapp", permissionKey: "products" },
     ]
   },

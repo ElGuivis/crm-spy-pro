@@ -3,6 +3,15 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.17.0',
+    date: '17 Dez 2026',
+    items: [
+      { type: 'feature', text: 'Envios → Imprimir etiquetas: lista as etiquetas pagas do Enviali e do Melhor Envio que ainda não foram postadas. Marque os pedidos e imprima tudo de uma vez num arquivo 10×15: a etiqueta de cada pedido e, logo depois, a DACE' },
+      { type: 'improvement', text: 'A DACE do Enviali, que vinha em folha A4, sai no tamanho da etiqueta, sem cortar nada. A do Melhor Envio sai no modelo resumido dele. Cole as duas do lado de fora da caixa, com o código de barras e o QR Code à vista' },
+      { type: 'improvement', text: 'A lista mostra o que já foi impresso (e quantas vezes), para não sair etiqueta em dobro. O menu Envios agora tem "Acompanhar envios" e "Imprimir etiquetas"' },
+    ],
+  },
+  {
     version: '4.16.0',
     date: '17 Dez 2026',
     items: [

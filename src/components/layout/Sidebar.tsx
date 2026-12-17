@@ -20,7 +20,9 @@ interface SidebarProps {
 
 export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
-  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
+  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>(() => Object.fromEntries(
+    navGroups.flatMap((g) => g.items).filter((i) => i.defaultExpanded).map((i) => [i.label, true]),
+  ));
   const location = useLocation();
   const navigate = useNavigate();
   const currentPath = location.pathname;

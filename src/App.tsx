@@ -40,6 +40,7 @@ const Team = lazy(() => import("./pages/Team"));
 const Tokens = lazy(() => import("./pages/Tokens"));
 const GoogleAds = lazy(() => import("./pages/GoogleAds"));
 const Envios = lazy(() => import("./pages/Envios"));
+const EtiquetasEnvio = lazy(() => import("./pages/EtiquetasEnvio"));
 const BulkCampaigns = lazy(() => import("./pages/BulkCampaigns"));
 const Settings = lazy(() => import("./pages/Settings"));
 const CatalogoWhatsApp = lazy(() => import("./pages/CatalogoWhatsApp"));
@@ -116,6 +117,7 @@ const CrmApp = () => (
                             <Route path="/tokens" element={<Tokens />} />
                             <Route path="/google-ads" element={<GoogleAds />} />
                             <Route path="/envios" element={<Envios />} />
+                            <Route path="/envios/etiquetas" element={<EtiquetasEnvio />} />
                             <Route path="/envios/:integrationId" element={<Envios />} />
                             <Route path="/disparos" element={<BulkCampaigns />} />
                             <Route path="/email-marketing" element={<EmailMarketing />} />

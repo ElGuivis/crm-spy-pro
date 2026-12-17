@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
-import { Truck, RefreshCw, Search, XCircle, RotateCcw, ArrowLeft } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Truck, RefreshCw, Search, XCircle, RotateCcw, ArrowLeft, Printer } from 'lucide-react';
 import { SyncStatusBadge } from '@/components/common/SyncStatusBadge';
 import { DeleteIntegrationDataButton } from '@/components/common/DeleteIntegrationDataButton';
 
@@ -46,6 +47,9 @@ export function EnviosHeader({
       </div>
       <div className="flex gap-2 flex-wrap items-center">
         <SyncStatusBadge integrationId={integrationId} syncType="shipments" />
+        <Button variant="outline" asChild>
+          <Link to="/envios/etiquetas"><Printer className="h-4 w-4 mr-2" />Imprimir etiquetas</Link>
+        </Button>
         <DeleteIntegrationDataButton
           integrationId={integrationId}
           dataType="envios"
