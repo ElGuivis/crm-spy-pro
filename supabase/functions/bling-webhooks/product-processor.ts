@@ -97,9 +97,12 @@ export async function processStockEvent(
   const productId = (stockData.produto as Record<string, unknown>)?.id || stockData.id || null;
   if (!productId) { log.info('[Bling Webhook] Estoque: ID do produto não encontrado no payload'); return { success: false, message: 'ID do produto não encontrado' }; }
 
-  const novoSaldo = stockData.saldo ?? stockData.saldoVirtualTotal ?? stockData.quantidade ?? stockData.saldoFisico ?? null;
+  // Só o saldo TOTAL do produto (o mesmo campo da sincronização). `quantidade` é o que se movimentou e o saldo
+  // do depósito é parcial: sem o total, busca o produto na API (formato do aviso não confirmado, 17/12/2026).
+  const total = stockData.saldoVirtualTotal;
+  const novoSaldo = typeof total === 'number' && Number.isFinite(total) ? total : null;
 
-  if (novoSaldo === null || novoSaldo === undefined) {
+  if (novoSaldo === null) {
     log.info('[Bling Webhook] Estoque: Saldo não encontrado no payload, buscando via API');
     const accessToken = await getValidAccessToken(supabase, tenantId, log);
     if (!accessToken) return { success: false, message: 'Token não disponível para buscar estoque' };
