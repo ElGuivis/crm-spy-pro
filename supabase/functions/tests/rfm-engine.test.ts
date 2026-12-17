@@ -239,3 +239,27 @@ Deno.test('categoria da LI: nome em código usa o endereço da categoria', async
   assertEquals(liCategoryName('001', 'https://www.usechronic.com.br/08'), 'Categoria sem nome (08)')
   assertEquals(liCategoryName('', null), null)
 })
+
+Deno.test('lucro por cliente: lê o jsonb e grava só quem está na matriz', async () => {
+  const { buildProfitRows, parseProfitMetrics } = await import('../rfm-calculator/rfm-profit.ts')
+  const metrics = parseProfitMetrics([
+    { customer_id: 'a', profit: 120.456, missing: 0 },
+    { customer_id: 'b', profit: '-15.5', missing: 2 },
+    { customer_id: 'generico', profit: 999, missing: 0 },
+    { customer_id: null, profit: 10 },
+    { customer_id: 'c', profit: 'x' },
+    'lixo',
+  ])
+  assertEquals(metrics.map((m) => m.customer_id), ['a', 'b', 'generico'])
+  assertEquals(metrics[1], { customer_id: 'b', profit: -15.5, missing: 2 })
+  assertEquals(parseProfitMetrics(null), [])
+
+  const ctx = { tenantId: 't1', integrationId: 'i1', sourceType: 'loja_integrada', referenceDate: '2026-12-17', now: new Date('2026-12-17T12:00:00Z') }
+  const rows = buildProfitRows(metrics, new Set(['a', 'b']), ctx, '2026-12-17T12:00:00.000Z')
+  assertEquals(rows.length, 2) // o cliente genérico (fora da matriz) não entra
+  assertEquals(rows[0], {
+    integration_id: 'i1', tenant_id: 't1', customer_id: 'a', profit_in_window: 120.46, orders_missing_cost: 0,
+    updated_at: '2026-12-17T12:00:00.000Z',
+  })
+  assertEquals(rows[1].profit_in_window, -15.5) // prejuízo fica negativo
+})

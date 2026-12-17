@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict VlP4ZdaOCUhAJKi82CuRVRJrP7QhdOR5LZPgncrRFHIHEPcic9jcga1zJPfVFlB
+\restrict RDOSCl4e7Z8tmN0edwVSrsWcRthbZ8oJ8FbH8QLSVIihmTlPa1CF1dnLDLqz3a6
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -3477,10 +3477,21 @@ DECLARE
   v_wstart date;
   v_settings jsonb;
   v_result jsonb;
+  v_admin boolean;
+  v_fees boolean;
+  v_tax boolean;
 BEGIN
   SELECT i.tenant_id INTO v_tenant FROM public.integrations i WHERE i.id = p_integration_id;
   IF v_tenant IS NULL OR NOT public.caller_has_tenant(v_tenant) THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  -- lucro só para dono/admin (mesma regra da aba Lucro real); para os outros os campos de lucro vêm null
+  v_admin := public.caller_is_trusted() OR public.is_tenant_admin(auth.uid(), v_tenant);
+  IF v_admin THEN
+    v_fees := EXISTS (SELECT 1 FROM public.profit_payment_fees pf WHERE pf.tenant_id = v_tenant)
+           OR EXISTS (SELECT 1 FROM public.bling_formas_pagamento bf
+                      WHERE bf.integration_id = p_integration_id AND (coalesce(bf.taxa_aliquota, 0) > 0 OR coalesce(bf.taxa_valor, 0) > 0));
+    v_tax := coalesce((SELECT ps.tax_percent > 0 FROM public.profit_settings ps WHERE ps.tenant_id = v_tenant), false);
   END IF;
 
   SELECT * INTO v_set FROM public.rfm_settings rs WHERE rs.integration_id = p_integration_id;
@@ -3517,13 +3528,16 @@ BEGIN
            coalesce(x.orders_in_window, x.orders_count, 0) AS orders_w,
            coalesce(x.revenue_in_window, x.revenue_total, 0) AS revenue_w,
            x.coupon_orders_in_window AS coupon_w,
-           coalesce(x.revenue_total, 0) AS revenue_all
+           coalesce(x.revenue_total, 0) AS revenue_all,
+           CASE WHEN v_admin THEN p.profit_in_window END AS profit_w,
+           CASE WHEN v_admin THEN p.orders_missing_cost END AS missing_w
     FROM public.customer_rfm_snapshots x
+    LEFT JOIN public.customer_rfm_profit p ON p.integration_id = x.integration_id AND p.customer_id = x.customer_id
     WHERE x.integration_id = p_integration_id AND x.reference_date = v_ref
   ), act AS (
     SELECT * FROM s WHERE s.in_window
   ), seg AS (
-    SELECT a.segment_name, count(*)::int AS customers, sum(a.revenue_w) AS revenue,
+    SELECT a.segment_name, count(*)::int AS customers, sum(a.revenue_w) AS revenue, sum(a.profit_w) AS profit,
            avg(a.recency_days) AS avg_rec, avg(a.orders_w) AS avg_orders, avg(a.revenue_w) AS avg_rev,
            sum(a.coupon_w) AS coupon_orders, sum(a.orders_w) FILTER (WHERE a.coupon_w IS NOT NULL) AS orders_with_info
     FROM act a GROUP BY a.segment_name
@@ -3536,7 +3550,7 @@ BEGIN
     WHERE c.category_name <> 'Sem Categoria' AND c.last_order_date >= v_wstart
     GROUP BY a.segment_name, c.category_name
   ), cell AS (
-    SELECT a.r_score AS r, a.f_score AS f, a.segment_name, count(*)::int AS n, sum(a.revenue_w) AS rev
+    SELECT a.r_score AS r, a.f_score AS f, a.segment_name, count(*)::int AS n, sum(a.revenue_w) AS rev, sum(a.profit_w) AS prof
     FROM act a GROUP BY a.r_score, a.f_score, a.segment_name
   ), mv AS (
     SELECT c.from_segment, c.to_segment, c.direction, count(*)::int AS n, coalesce(sum(c.revenue_total), 0) AS rev
@@ -3562,7 +3576,16 @@ BEGIN
                              FROM public.customer_rfm_snapshots x WHERE x.integration_id = p_integration_id)),
     'settings', v_settings,
     'effective', v_eff,
-    'can_edit', public.caller_is_trusted() OR public.is_tenant_admin(auth.uid(), v_tenant),
+    'can_edit', v_admin,
+    'profit', CASE WHEN v_admin THEN (
+      SELECT jsonb_build_object(
+        'computed', EXISTS (SELECT 1 FROM public.customer_rfm_profit cp WHERE cp.integration_id = p_integration_id),
+        'active', round(coalesce(sum(s.profit_w) FILTER (WHERE s.in_window), 0), 2),
+        'orders_active', coalesce(sum(s.orders_w) FILTER (WHERE s.in_window), 0)::int,
+        'orders_missing_cost', coalesce(sum(s.missing_w) FILTER (WHERE s.in_window), 0)::int,
+        'fees_configured', coalesce(v_fees, false),
+        'tax_configured', coalesce(v_tax, false)
+      ) FROM s) END,
     'totals', (
       SELECT jsonb_build_object(
         'customers_all', count(*)::int,
@@ -3581,7 +3604,8 @@ BEGIN
       SELECT jsonb_agg(jsonb_build_object(
                'key', g.key,
                'customers', coalesce((SELECT sum(sg.customers) FROM seg sg JOIN cat ON cat.name = sg.segment_name WHERE cat.grp = g.key), 0)::int,
-               'revenue', round(coalesce((SELECT sum(sg.revenue) FROM seg sg JOIN cat ON cat.name = sg.segment_name WHERE cat.grp = g.key), 0), 2)
+               'revenue', round(coalesce((SELECT sum(sg.revenue) FROM seg sg JOIN cat ON cat.name = sg.segment_name WHERE cat.grp = g.key), 0), 2),
+               'profit', CASE WHEN v_admin THEN round(coalesce((SELECT sum(sg.profit) FROM seg sg JOIN cat ON cat.name = sg.segment_name WHERE cat.grp = g.key), 0), 2) END
              ) ORDER BY g.ord)
       FROM grps g
     ),
@@ -3591,6 +3615,7 @@ BEGIN
                'group', cat.grp,
                'customers', coalesce(sg.customers, 0),
                'revenue', round(coalesce(sg.revenue, 0), 2),
+               'profit', CASE WHEN v_admin THEN round(coalesce(sg.profit, 0), 2) END,
                'avg_recency_days', round(coalesce(sg.avg_rec, 0), 1),
                'avg_orders', round(coalesce(sg.avg_orders, 0), 2),
                'avg_revenue', round(coalesce(sg.avg_rev, 0), 2),
@@ -3607,6 +3632,7 @@ BEGIN
                'r', gr.r, 'f', gf.f,
                'customers', coalesce((SELECT sum(c.n) FROM cell c WHERE c.r = gr.r AND c.f = gf.f), 0)::int,
                'revenue', round(coalesce((SELECT sum(c.rev) FROM cell c WHERE c.r = gr.r AND c.f = gf.f), 0), 2),
+               'profit', CASE WHEN v_admin THEN round(coalesce((SELECT sum(c.prof) FROM cell c WHERE c.r = gr.r AND c.f = gf.f), 0), 2) END,
                'segments', coalesce((
                   SELECT jsonb_agg(jsonb_build_object('name', c.segment_name, 'customers', c.n) ORDER BY c.n DESC, c.segment_name)
                   FROM cell c WHERE c.r = gr.r AND c.f = gf.f), '[]'::jsonb)
@@ -6495,6 +6521,42 @@ $_$;
 
 
 --
+-- Name: rfm_profit_metrics(uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.rfm_profit_metrics(p_integration_id uuid, p_window_start timestamp with time zone) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    SET "TimeZone" TO 'America/Sao_Paulo'
+    AS $_$
+  WITH it AS (
+    SELECT i.tenant_id FROM public.integrations i WHERE i.id = p_integration_id
+  ), pl AS (
+    SELECT l.source, l.order_id, l.profit, l.items_without_cost
+    FROM it CROSS JOIN LATERAL public.profit_order_lines(it.tenant_id, p_window_start, now() + interval '1 day') l
+  ), lines AS (
+    SELECT coalesce(lo.customer_id::text,
+                    CASE WHEN (lo.raw_json->'cliente'->>'id') ~ '^[0-9]+(\.[0-9]+)?$'
+                         THEN 'li_' || round((lo.raw_json->'cliente'->>'id')::numeric)::text END) AS cid,
+           pl.profit, pl.items_without_cost
+    FROM pl JOIN public.li_orders lo ON lo.id = pl.order_id
+    WHERE pl.source = 'li' AND lo.integration_id = p_integration_id
+    UNION ALL
+    SELECT bo.cliente_id::text, pl.profit, pl.items_without_cost
+    FROM pl JOIN public.bling_orders bo ON bo.id = pl.order_id
+    WHERE pl.source = 'bling' AND bo.integration_id = p_integration_id AND bo.cliente_id IS NOT NULL
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('customer_id', g.cid, 'profit', g.profit, 'missing', g.missing)), '[]'::jsonb)
+  FROM (
+    SELECT lines.cid, round(sum(lines.profit), 2) AS profit,
+           (count(*) FILTER (WHERE lines.items_without_cost > 0))::int AS missing
+    FROM lines WHERE lines.cid IS NOT NULL
+    GROUP BY lines.cid
+  ) g;
+$_$;
+
+
+--
 -- Name: rfm_refresh_audience(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -8677,6 +8739,20 @@ CREATE TABLE public.customer_rfm_category_snapshots (
 
 
 --
+-- Name: customer_rfm_profit; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.customer_rfm_profit (
+    integration_id uuid NOT NULL,
+    customer_id text NOT NULL,
+    tenant_id uuid NOT NULL,
+    profit_in_window numeric(14,2) DEFAULT 0 NOT NULL,
+    orders_missing_cost integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: customer_rfm_snapshots; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8724,6 +8800,56 @@ CREATE TABLE public.customer_rfm_snapshots (
 );
 
 ALTER TABLE ONLY public.customer_rfm_snapshots REPLICA IDENTITY FULL;
+
+
+--
+-- Name: customer_rfm_clients; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.customer_rfm_clients WITH (security_invoker='true') AS
+ SELECT s.id,
+    s.tenant_id,
+    s.integration_id,
+    s.source_type,
+    s.customer_id,
+    s.customer_name,
+    s.customer_email,
+    s.customer_phone,
+    s.customer_doc,
+    s.last_order_date,
+    s.recency_days,
+    s.orders_count,
+    s.revenue_total,
+    s.aov,
+    s.avg_order_interval_days,
+    s.r_score,
+    s.f_score,
+    s.m_score,
+    s.rfm_score,
+    s.segment_name,
+    s.segment_action,
+    s.churn_risk,
+    s.reference_date,
+    s.created_at,
+    s.updated_at,
+    s.predicted_next_purchase_date,
+    s.purchase_probability_7d,
+    s.purchase_probability_15d,
+    s.purchase_probability_30d,
+    s.ideal_offer_window_start,
+    s.ideal_offer_window_end,
+    s.first_purchase_date,
+    s.ltv_predicted_12m,
+    s.churn_probability,
+    s.in_window,
+    s.orders_in_window,
+    s.revenue_in_window,
+    s.coupon_orders_in_window,
+    s.priority_group,
+    p.profit_in_window,
+    p.orders_missing_cost
+   FROM (public.customer_rfm_snapshots s
+     LEFT JOIN public.customer_rfm_profit p ON (((p.integration_id = s.integration_id) AND (p.customer_id = s.customer_id))));
 
 
 --
@@ -13149,6 +13275,14 @@ ALTER TABLE ONLY public.crm_segments
 
 ALTER TABLE ONLY public.customer_rfm_category_snapshots
     ADD CONSTRAINT customer_rfm_category_snapshots_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: customer_rfm_profit customer_rfm_profit_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customer_rfm_profit
+    ADD CONSTRAINT customer_rfm_profit_pkey PRIMARY KEY (integration_id, customer_id);
 
 
 --
@@ -19408,6 +19542,14 @@ ALTER TABLE ONLY public.customer_rfm_category_snapshots
 
 
 --
+-- Name: customer_rfm_profit customer_rfm_profit_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customer_rfm_profit
+    ADD CONSTRAINT customer_rfm_profit_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
 -- Name: customer_rfm_snapshots customer_rfm_snapshots_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -24572,6 +24714,12 @@ ALTER TABLE public.crm_segments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.customer_rfm_category_snapshots ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: customer_rfm_profit; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.customer_rfm_profit ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: customer_rfm_snapshots; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -25748,6 +25896,20 @@ CREATE POLICY rfm_history_daily_service ON public.rfm_history_daily TO service_r
 
 
 --
+-- Name: customer_rfm_profit rfm_profit_admin_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rfm_profit_admin_select ON public.customer_rfm_profit FOR SELECT TO authenticated USING (((tenant_id = ( SELECT public.get_user_tenant_id(( SELECT auth.uid() AS uid)) AS get_user_tenant_id)) AND ( SELECT public.is_tenant_admin(( SELECT auth.uid() AS uid), public.get_user_tenant_id(( SELECT auth.uid() AS uid))) AS is_tenant_admin)));
+
+
+--
+-- Name: customer_rfm_profit rfm_profit_service; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY rfm_profit_service ON public.customer_rfm_profit TO service_role USING (true) WITH CHECK (true);
+
+
+--
 -- Name: rfm_segment_changes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -26516,5 +26678,5 @@ ALTER TABLE public.whatsapp_send_pace ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict VlP4ZdaOCUhAJKi82CuRVRJrP7QhdOR5LZPgncrRFHIHEPcic9jcga1zJPfVFlB
+\unrestrict RDOSCl4e7Z8tmN0edwVSrsWcRthbZ8oJ8FbH8QLSVIihmTlPa1CF1dnLDLqz3a6
 

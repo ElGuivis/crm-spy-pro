@@ -3573,6 +3573,41 @@ export type Database = {
           },
         ]
       }
+      customer_rfm_profit: {
+        Row: {
+          customer_id: string
+          integration_id: string
+          orders_missing_cost: number
+          profit_in_window: number
+          tenant_id: string
+          updated_at: string
+        }
+        Insert: {
+          customer_id: string
+          integration_id: string
+          orders_missing_cost?: number
+          profit_in_window?: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          customer_id?: string
+          integration_id?: string
+          orders_missing_cost?: number
+          profit_in_window?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_rfm_profit_integration_id_fkey"
+            columns: ["integration_id"]
+            isOneToOne: false
+            referencedRelation: "integrations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_rfm_snapshots: {
         Row: {
           aov: number | null
@@ -13403,6 +13438,13 @@ export type Database = {
             foreignKeyName: "rfm_audience_members_snapshot_id_fkey"
             columns: ["snapshot_id"]
             isOneToOne: false
+            referencedRelation: "customer_rfm_clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rfm_audience_members_snapshot_id_fkey"
+            columns: ["snapshot_id"]
+            isOneToOne: false
             referencedRelation: "customer_rfm_latest"
             referencedColumns: ["snapshot_id"]
           },
@@ -14430,6 +14472,67 @@ export type Database = {
       }
     }
     Views: {
+      customer_rfm_clients: {
+        Row: {
+          aov: number | null
+          avg_order_interval_days: number | null
+          churn_probability: number | null
+          churn_risk: string | null
+          coupon_orders_in_window: number | null
+          created_at: string | null
+          customer_doc: string | null
+          customer_email: string | null
+          customer_id: string | null
+          customer_name: string | null
+          customer_phone: string | null
+          f_score: number | null
+          first_purchase_date: string | null
+          id: string | null
+          ideal_offer_window_end: number | null
+          ideal_offer_window_start: number | null
+          in_window: boolean | null
+          integration_id: string | null
+          last_order_date: string | null
+          ltv_predicted_12m: number | null
+          m_score: number | null
+          orders_count: number | null
+          orders_in_window: number | null
+          orders_missing_cost: number | null
+          predicted_next_purchase_date: string | null
+          priority_group: string | null
+          profit_in_window: number | null
+          purchase_probability_15d: number | null
+          purchase_probability_30d: number | null
+          purchase_probability_7d: number | null
+          r_score: number | null
+          recency_days: number | null
+          reference_date: string | null
+          revenue_in_window: number | null
+          revenue_total: number | null
+          rfm_score: string | null
+          segment_action: string | null
+          segment_name: string | null
+          source_type: string | null
+          tenant_id: string | null
+          updated_at: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_rfm_snapshots_integration_id_fkey"
+            columns: ["integration_id"]
+            isOneToOne: false
+            referencedRelation: "integrations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_rfm_snapshots_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customer_rfm_latest: {
         Row: {
           aov: number | null
@@ -15535,6 +15638,10 @@ export type Database = {
           p_phone: string
         }
         Returns: boolean
+      }
+      rfm_profit_metrics: {
+        Args: { p_integration_id: string; p_window_start: string }
+        Returns: Json
       }
       rfm_refresh_audience: {
         Args: { p_audience_id: string }

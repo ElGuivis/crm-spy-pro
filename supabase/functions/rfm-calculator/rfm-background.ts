@@ -1,11 +1,12 @@
 /**
- * Etapas depois de gravar os clientes (rodam em segundo plano): RFM por categoria, alertas e públicos.
+ * Etapas depois de gravar os clientes (rodam em segundo plano): RFM por categoria, lucro, alertas e públicos.
  * Cada etapa falha sozinha (fica no log) sem desfazer o cálculo principal.
  */
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
 import { buildDailyAlerts, buildMonthlyAlerts, monthlyCounts, persistAlerts } from './rfm-alerts.ts'
 import { type CategoryMetricRow, fetchCategoryMetrics, fetchLiCategoryNames } from './rfm-fetch.ts'
 import { loadPreviousDay, type SegmentChange } from './rfm-history.ts'
+import { buildProfitRows, fetchProfitMetrics } from './rfm-profit.ts'
 import { buildCategoryRecords, type RecordContext, type ScoreBounds, type SnapshotRecord } from './rfm-records.ts'
 
 type Log = { info: (msg: string, ...a: unknown[]) => void; warn: (msg: string, ...a: unknown[]) => void; error: (msg: string, ...a: unknown[]) => void };
@@ -53,6 +54,27 @@ async function categoryStep(c: RfmBackgroundContext): Promise<number> {
   return catRecords.length
 }
 
+/** Lucro de cada cliente na janela (regra da aba Lucro real); só dono/admin vê na tela. */
+async function profitStep(c: RfmBackgroundContext): Promise<number> {
+  const { supabase, ctx, log } = c
+  const metrics = await fetchProfitMetrics(supabase, ctx.integrationId, c.windowStartIso)
+  const runAt = new Date().toISOString()
+  const rows = buildProfitRows(metrics, new Set(c.records.map((r) => r.customer_id)), ctx, runAt)
+  let failed = false
+  for (let i = 0; i < rows.length; i += BATCH) {
+    const { error } = await supabase.from('customer_rfm_profit')
+      .upsert(rows.slice(i, i + BATCH), { onConflict: 'integration_id,customer_id' })
+    if (error) { failed = true; log.error('[RFM] Profit upsert error:', error) }
+  }
+  // quem não voltou nesta rodada (saiu da janela, virou cliente genérico...) sai da tabela
+  if (!failed) {
+    const { error } = await supabase.from('customer_rfm_profit').delete()
+      .eq('integration_id', ctx.integrationId).lt('updated_at', runAt)
+    if (error) log.error('[RFM] Profit cleanup error:', error)
+  }
+  return rows.length
+}
+
 async function alertStep(c: RfmBackgroundContext): Promise<number> {
   const { supabase, ctx } = c
   const month = ctx.referenceDate.slice(0, 7)
@@ -82,6 +104,11 @@ export async function runRfmBackground(c: RfmBackgroundContext): Promise<void> {
     log.info(`[RFM] Categorias: ${await categoryStep(c)} linhas`)
   } catch (e) {
     log.error('[RFM] Category RFM error (non-fatal):', e)
+  }
+  try {
+    log.info(`[RFM] Lucro por cliente: ${await profitStep(c)} linhas`)
+  } catch (e) {
+    log.error('[RFM] Profit error (non-fatal):', e)
   }
   if (c.allowAlerts) {
     try {
