@@ -36,6 +36,11 @@ function StackedBar({ label, rows, value }: { label: string; rows: Row[]; value:
   );
 }
 
+/** Fatia (%) ao lado do número, menor e em cinza (no celular cabe na mesma linha). */
+function Share({ value }: { value: number }) {
+  return <span className="whitespace-nowrap text-xs text-muted-foreground">({pct(value)})</span>;
+}
+
 /**
  * "Onde está o lucro": lucro dos pedidos da janela por grupo (regra da aba Lucro real, antes dos custos fixos),
  * comparando a fatia de clientes com a fatia do lucro. Só aparece para dono/admin.
@@ -105,8 +110,8 @@ export function RFMProfitSplit({ overview }: { overview: RFMOverview }) {
                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 {groupInfo(r.key).title}
               </span>
-              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Clientes </span>{int(r.customers)} ({pct(r.customerShare)})</span>
-              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Lucro </span>{brl(r.profit)} ({pct(r.profitShare)})</span>
+              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Clientes </span>{int(r.customers)} <Share value={r.customerShare} /></span>
+              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Lucro </span>{brl(r.profit)} <Share value={r.profitShare} /></span>
               <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Margem </span>{m == null ? '—' : pct(m)}</span>
               <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Por cliente </span>{r.customers ? brl(r.profit / r.customers) : '—'}</span>
             </li>

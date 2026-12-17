@@ -70,7 +70,7 @@ export const RFMClientRow = memo(function RFMClientRow({ row, onOpen }: Props) {
             <span className="block text-xs text-muted-foreground">{brl(row.revenue_total)} desde sempre</span>
           )}
           {row.in_window && row.profit_in_window != null && (
-            <span className="block whitespace-nowrap text-xs text-muted-foreground">lucro {brl(row.profit_in_window)}</span>
+            <span className="block text-xs text-muted-foreground">lucro <span className="whitespace-nowrap">{brl(row.profit_in_window)}</span></span>
           )}
         </span>
       </button>
