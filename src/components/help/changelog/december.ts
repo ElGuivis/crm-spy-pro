@@ -3,6 +3,15 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.13.0',
+    date: '17 Dez 2026',
+    items: [
+      { type: 'feature', text: 'Matriz RFM com lucro (só dono e admins veem): a seção "Onde está o lucro" compara a fatia de clientes de cada grupo com a fatia do lucro, com a margem e o lucro por cliente' },
+      { type: 'feature', text: 'O lucro aparece também em cada grupo, em cada segmento, nos quadrados da matriz (opção "Lucro") e em cada cliente; a lista de clientes ganhou a ordem "Mais lucro na janela"' },
+      { type: 'improvement', text: 'O lucro segue a conta da aba Lucro real do Painel (antes dos custos fixos). Enquanto taxas das formas de pagamento e imposto não estiverem cadastrados, a página avisa que o lucro aparece maior que o real e leva direto à aba para cadastrar' },
+    ],
+  },
+  {
     version: '4.12.0',
     date: '17 Dez 2026',
     items: [
