@@ -642,6 +642,7 @@ export type Database = {
           tenant_id: string
           tokens_per_execution: number
           updated_at: string
+          whatsapp_buyers_months: number | null
           whatsapp_integration_id: string | null
         }
         Insert: {
@@ -666,6 +667,7 @@ export type Database = {
           tenant_id: string
           tokens_per_execution?: number
           updated_at?: string
+          whatsapp_buyers_months?: number | null
           whatsapp_integration_id?: string | null
         }
         Update: {
@@ -690,6 +692,7 @@ export type Database = {
           tenant_id?: string
           tokens_per_execution?: number
           updated_at?: string
+          whatsapp_buyers_months?: number | null
           whatsapp_integration_id?: string | null
         }
         Relationships: [
@@ -14750,6 +14753,19 @@ export type Database = {
         Returns: boolean
       }
       archive_orphan_flow_campaigns: { Args: never; Returns: number }
+      birthday_recent_buyers: {
+        Args: {
+          p_bling_ids: number[]
+          p_emails: string[]
+          p_li_ids: string[]
+          p_since: string
+          p_tenant_id: string
+        }
+        Returns: {
+          kind: string
+          ref: string
+        }[]
+      }
       bling_order_is_li_copy: {
         Args: { _numero_loja: string; _tenant_id: string }
         Returns: boolean
@@ -15033,6 +15049,10 @@ export type Database = {
           hour_of_day: number
           open_count: number
         }[]
+      }
+      get_birthday_buyers_preview: {
+        Args: { p_integration_id: string }
+        Returns: Json
       }
       get_bulk_daily_usage:
         | {

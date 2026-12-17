@@ -3,6 +3,14 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.16.0',
+    date: '17 Dez 2026',
+    items: [
+      { type: 'feature', text: 'Aniversário: nova régua "Só para quem comprou". O WhatsApp de aniversário vai só para clientes que compraram no período escolhido (6, 12, 24, 36 ou 48 meses); o padrão é 2 anos. A tela mostra quantos aniversariantes por ano recebem em cada opção' },
+      { type: 'improvement', text: 'Quem fica fora da régua não recebe WhatsApp nem gera cupom ou gasto de tokens. Antes a mensagem ia para todos os cadastros com data de nascimento, inclusive quem nunca comprou, e quase não vendia' },
+    ],
+  },
+  {
     version: '4.15.0',
     date: '17 Dez 2026',
     items: [

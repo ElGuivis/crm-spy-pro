@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Cake, Store, Save, Loader2, MessageSquare, Plus } from "lucide-react";
 import { BirthdayCouponOptions, type BirthdayCouponValues } from "./BirthdayCouponOptions";
+import { BirthdayBuyersRule, DEFAULT_BUYERS_MONTHS } from "./BirthdayBuyersRule";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,6 +34,7 @@ interface BirthdayConfig extends BirthdayCouponValues {
   name: string;
   integrationId: string | null;
   whatsappIntegrationId: string | null;
+  whatsappBuyersMonths: number | null; // null = todos os aniversariantes
   isActive: boolean;
   messageTemplate: string;
 }
@@ -77,6 +79,7 @@ const defaultConfig: BirthdayConfig = {
   cumulative: false,
   personalCoupon: true,
   whatsappIntegrationId: null,
+  whatsappBuyersMonths: DEFAULT_BUYERS_MONTHS,
   isActive: true,
   messageTemplate: DEFAULT_MESSAGE,
 };
@@ -110,7 +113,7 @@ export function BirthdayConfigDialog({ open, onOpenChange, editingId, onSave }: 
     try {
       const { data, error } = await supabase
         .from('birthday_configs')
-        .select('id, name, integration_id, coupon_discount_percent, coupon_duration_days, whatsapp_integration_id, is_active, message_template, coupon_type, coupon_fixed_value, max_discount_value, min_order_value, cumulative, personal_coupon')
+        .select('id, name, integration_id, coupon_discount_percent, coupon_duration_days, whatsapp_integration_id, is_active, message_template, coupon_type, coupon_fixed_value, max_discount_value, min_order_value, cumulative, personal_coupon, whatsapp_buyers_months')
         .eq('id', id)
         .single();
 
@@ -129,6 +132,7 @@ export function BirthdayConfigDialog({ open, onOpenChange, editingId, onSave }: 
           personalCoupon: data.personal_coupon !== false,
           couponDurationDays: data.coupon_duration_days,
           whatsappIntegrationId: data.whatsapp_integration_id,
+          whatsappBuyersMonths: data.whatsapp_buyers_months ?? null,
           isActive: data.is_active,
           messageTemplate: data.message_template || DEFAULT_MESSAGE,
         });
@@ -218,6 +222,7 @@ export function BirthdayConfigDialog({ open, onOpenChange, editingId, onSave }: 
         personal_coupon: config.personalCoupon,
         coupon_duration_days: config.couponDurationDays,
         whatsapp_integration_id: config.whatsappIntegrationId,
+        whatsapp_buyers_months: config.whatsappBuyersMonths,
         is_active: config.isActive,
         message_template: config.messageTemplate || DEFAULT_MESSAGE,
         updated_at: new Date().toISOString(),
@@ -303,6 +308,9 @@ export function BirthdayConfigDialog({ open, onOpenChange, editingId, onSave }: 
               </SelectContent>
             </Select>
           </div>
+
+          {/* Régua: só quem comprou recebe o WhatsApp */}
+          <BirthdayBuyersRule integrationId={config.integrationId} value={config.whatsappBuyersMonths} onChange={(v) => setConfig({ ...config, whatsappBuyersMonths: v })} />
 
           {/* Coupon settings */}
           <BirthdayCouponOptions values={config} onChange={(patch) => setConfig({ ...config, ...patch })} />

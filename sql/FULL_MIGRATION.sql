@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict VPLeMwZkaIqmAdeGwPxbMD8gaJkiYiQyMlIxkZOXEpvNoT6ILDcAsqoVFHdrAxY
+\restrict jsVTI8prK0RS7dhqyZts9vEoe6DZNfZhyXXPbA8aiTzVPERCBnFUJgp9VVdwfpb
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -248,6 +248,46 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
 END;
+$$;
+
+
+--
+-- Name: birthday_recent_buyers(uuid, timestamp with time zone, uuid[], bigint[], text[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.birthday_recent_buyers(p_tenant_id uuid, p_since timestamp with time zone, p_li_ids uuid[], p_bling_ids bigint[], p_emails text[]) RETURNS TABLE(kind text, ref text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  SELECT DISTINCT 'li'::text, o.customer_id::text
+    FROM public.li_orders o
+   WHERE o.customer_id = ANY(p_li_ids)
+     AND o.tenant_id = p_tenant_id
+     AND o.created_at_remote >= p_since
+     AND public.li_status_is_sale(o.status_name)
+  UNION
+  SELECT DISTINCT 'email'::text, lower(btrim(o.raw_json->'cliente'->>'email'))
+    FROM public.li_orders o
+   WHERE o.tenant_id = p_tenant_id
+     AND lower(btrim(o.raw_json->'cliente'->>'email')) = ANY(p_emails)
+     AND o.created_at_remote >= p_since
+     AND public.li_status_is_sale(o.status_name)
+  UNION
+  SELECT DISTINCT 'bling'::text, b.cliente_id::text
+    FROM public.bling_orders b
+   WHERE b.tenant_id = p_tenant_id
+     AND b.cliente_id = ANY(p_bling_ids)
+     AND b.data_criacao >= p_since
+     AND public.bling_status_is_sale(b.integration_id, b.situacao_id::bigint)
+     AND NOT public.bling_order_is_li_copy(b.tenant_id, b.numero_loja)
+  UNION
+  SELECT DISTINCT 'email'::text, lower(btrim(b.cliente_email))
+    FROM public.bling_orders b
+   WHERE b.tenant_id = p_tenant_id
+     AND lower(btrim(b.cliente_email)) = ANY(p_emails)
+     AND b.data_criacao >= p_since
+     AND public.bling_status_is_sale(b.integration_id, b.situacao_id::bigint)
+     AND NOT public.bling_order_is_li_copy(b.tenant_id, b.numero_loja)
 $$;
 
 
@@ -1996,6 +2036,98 @@ CREATE FUNCTION public.get_best_send_hours(p_tenant_id uuid) RETURNS TABLE(hour_
     AND created_at >= NOW() - INTERVAL '90 days'
   GROUP BY 1
   ORDER BY COUNT(*) DESC;
+$$;
+
+
+--
+-- Name: get_birthday_buyers_preview(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_birthday_buyers_preview(p_integration_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_tenant uuid;
+  v_type text;
+  v_result jsonb;
+BEGIN
+  SELECT i.tenant_id, i.type INTO v_tenant, v_type FROM public.integrations i WHERE i.id = p_integration_id;
+  IF v_tenant IS NULL OR NOT public.caller_has_tenant(v_tenant) THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_type = 'loja_integrada' THEN
+    WITH c AS (
+      SELECT lc.id, lower(btrim(lc.email)) AS em
+        FROM public.li_customers lc
+       WHERE lc.integration_id = p_integration_id
+         AND coalesce(lc.raw_json->>'data_nascimento', '') <> ''
+    ), sales AS (
+      SELECT o.customer_id, lower(btrim(o.raw_json->'cliente'->>'email')) AS em, o.created_at_remote AS at
+        FROM public.li_orders o
+       WHERE o.tenant_id = v_tenant
+         AND o.created_at_remote > now() - interval '120 months'
+         AND public.li_status_is_sale(o.status_name)
+    ), by_id AS (
+      SELECT customer_id, max(at) AS lb FROM sales WHERE customer_id IS NOT NULL GROUP BY 1
+    ), by_em AS (
+      SELECT em, max(at) AS lb FROM sales WHERE coalesce(em, '') <> '' GROUP BY 1
+    ), last_buy AS (
+      SELECT c.id, greatest(bi.lb, be.lb) AS lb
+        FROM c
+        LEFT JOIN by_id bi ON bi.customer_id = c.id
+        LEFT JOIN by_em be ON be.em = c.em AND coalesce(c.em, '') <> ''
+    )
+    SELECT jsonb_build_object(
+      'with_birthday', count(*),
+      'months', jsonb_build_object(
+        '6',  count(*) FILTER (WHERE lb > now() - interval '6 months'),
+        '12', count(*) FILTER (WHERE lb > now() - interval '12 months'),
+        '24', count(*) FILTER (WHERE lb > now() - interval '24 months'),
+        '36', count(*) FILTER (WHERE lb > now() - interval '36 months'),
+        '48', count(*) FILTER (WHERE lb > now() - interval '48 months')))
+      INTO v_result
+      FROM last_buy;
+  ELSIF v_type IN ('bling', 'bling_v3') THEN
+    WITH c AS (
+      SELECT bc.bling_id, lower(btrim(bc.email)) AS em
+        FROM public.bling_customers bc
+       WHERE bc.integration_id = p_integration_id
+         AND bc.data_nascimento IS NOT NULL
+    ), sales AS (
+      SELECT b.cliente_id, lower(btrim(b.cliente_email)) AS em, b.data_criacao AS at
+        FROM public.bling_orders b
+       WHERE b.tenant_id = v_tenant
+         AND b.data_criacao > now() - interval '120 months'
+         AND public.bling_status_is_sale(b.integration_id, b.situacao_id::bigint)
+         AND NOT public.bling_order_is_li_copy(b.tenant_id, b.numero_loja)
+    ), by_id AS (
+      SELECT cliente_id, max(at) AS lb FROM sales WHERE cliente_id IS NOT NULL GROUP BY 1
+    ), by_em AS (
+      SELECT em, max(at) AS lb FROM sales WHERE coalesce(em, '') <> '' GROUP BY 1
+    ), last_buy AS (
+      SELECT greatest(bi.lb, be.lb) AS lb
+        FROM c
+        LEFT JOIN by_id bi ON bi.cliente_id = c.bling_id
+        LEFT JOIN by_em be ON be.em = c.em AND coalesce(c.em, '') <> ''
+    )
+    SELECT jsonb_build_object(
+      'with_birthday', count(*),
+      'months', jsonb_build_object(
+        '6',  count(*) FILTER (WHERE lb > now() - interval '6 months'),
+        '12', count(*) FILTER (WHERE lb > now() - interval '12 months'),
+        '24', count(*) FILTER (WHERE lb > now() - interval '24 months'),
+        '36', count(*) FILTER (WHERE lb > now() - interval '36 months'),
+        '48', count(*) FILTER (WHERE lb > now() - interval '48 months')))
+      INTO v_result
+      FROM last_buy;
+  ELSE
+    v_result := jsonb_build_object('with_birthday', 0, 'months', '{}'::jsonb);
+  END IF;
+
+  RETURN v_result;
+END;
 $$;
 
 
@@ -7798,8 +7930,10 @@ CREATE TABLE public.birthday_configs (
     min_order_value numeric,
     cumulative boolean DEFAULT false NOT NULL,
     personal_coupon boolean DEFAULT true NOT NULL,
+    whatsapp_buyers_months integer DEFAULT 24,
     CONSTRAINT birthday_configs_coupon_type_check CHECK ((coupon_type = ANY (ARRAY['porcentagem'::text, 'fixo'::text, 'frete_gratis'::text]))),
-    CONSTRAINT birthday_configs_values_check CHECK ((((coupon_type <> 'fixo'::text) OR (COALESCE(coupon_fixed_value, (0)::numeric) > (0)::numeric)) AND (COALESCE(max_discount_value, (0)::numeric) >= (0)::numeric) AND (COALESCE(min_order_value, (0)::numeric) >= (0)::numeric)))
+    CONSTRAINT birthday_configs_values_check CHECK ((((coupon_type <> 'fixo'::text) OR (COALESCE(coupon_fixed_value, (0)::numeric) > (0)::numeric)) AND (COALESCE(max_discount_value, (0)::numeric) >= (0)::numeric) AND (COALESCE(min_order_value, (0)::numeric) >= (0)::numeric))),
+    CONSTRAINT birthday_configs_whatsapp_buyers_months_check CHECK (((whatsapp_buyers_months IS NULL) OR ((whatsapp_buyers_months >= 1) AND (whatsapp_buyers_months <= 120))))
 );
 
 
@@ -26723,5 +26857,5 @@ ALTER TABLE public.whatsapp_send_pace ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict VPLeMwZkaIqmAdeGwPxbMD8gaJkiYiQyMlIxkZOXEpvNoT6ILDcAsqoVFHdrAxY
+\unrestrict jsVTI8prK0RS7dhqyZts9vEoe6DZNfZhyXXPbA8aiTzVPERCBnFUJgp9VVdwfpb
 

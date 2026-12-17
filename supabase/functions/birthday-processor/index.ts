@@ -16,6 +16,7 @@ import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from 
 import { buildBirthdaySpec, birthdayVars, fillBirthday } from "../_shared/birthday-coupon.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 import { NO_WHATSAPP_ERROR, whatsappExists } from "../_shared/whatsapp-exists.ts";
+import { recentBuyerFlags } from "./recent-buyers.ts";
 
 const MAX_FAILED_ATTEMPTS_PER_DAY = 3;
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
@@ -29,6 +30,9 @@ interface BirthdayCustomer {
   email: string | null;
   source: 'loja_integrada' | 'bling';
   liCustomerId?: string | null; // id do cliente na loja (cupom pessoal)
+  liRowId?: string | null; // li_customers.id (régua de compradores)
+  blingId?: number | null; // bling_customers.bling_id (régua de compradores)
+  waAllowed?: boolean; // false = fora da régua: não recebe pelo WhatsApp
 }
 
 function generateCouponCode(): string {
@@ -174,6 +178,7 @@ Deno.serve(async (req) => {
                   email: c.email,
                   source: 'loja_integrada',
                   liCustomerId: liCustomerIdOf(c as Record<string, unknown>),
+                  liRowId: c.id as string,
                 });
               }
             }
@@ -183,7 +188,7 @@ Deno.serve(async (req) => {
           const customers = await fetchAllRows(
             supabase
               .from('bling_customers')
-              .select('id, nome, celular, telefone, email, data_nascimento')
+              .select('id, bling_id, nome, celular, telefone, email, data_nascimento')
               .eq('integration_id', integrationId)
               .order('id')
           );
@@ -197,6 +202,7 @@ Deno.serve(async (req) => {
                   phone: c.celular || c.telefone,
                   email: c.email,
                   source: 'bling',
+                  blingId: c.bling_id != null ? Number(c.bling_id) : null,
                 });
               }
             }
@@ -206,6 +212,17 @@ Deno.serve(async (req) => {
         log.info(`[BIRTHDAY] Found ${birthdayCustomers.length} birthday customer(s) for config ${config.id}`);
 
         if (birthdayCustomers.length === 0) continue;
+
+        // régua (whatsapp_buyers_months): WhatsApp só para quem comprou nos últimos N meses; os outros só pelo e-mail
+        // (se ligado), senão ficam de fora sem reserva, cupom nem token
+        const buyerFlags = await recentBuyerFlags(supabase, tenantId, config.whatsapp_buyers_months, birthdayCustomers);
+        if (buyerFlags) {
+          const emailOn = !!(config.email_enabled && config.email_integration_id);
+          const kept = birthdayCustomers.filter((c, i) => { c.waAllowed = buyerFlags[i]; return buyerFlags[i] || (emailOn && !!c.email); });
+          log.info(`[BIRTHDAY] Régua ${config.whatsapp_buyers_months} meses: ${buyerFlags.filter(Boolean).length} compraram; ${birthdayCustomers.length - kept.length} fora`);
+          birthdayCustomers.splice(0, birthdayCustomers.length, ...kept);
+          if (birthdayCustomers.length === 0) continue;
+        }
 
         // Check which customers were already processed today
         const todayStart = brtDayStartIso(); // 00:00 de Brasília
@@ -287,10 +304,11 @@ Deno.serve(async (req) => {
           }
 
           let execId: string | null = null;
+          const waPhone = customer.waAllowed === false ? null : customer.phone; // fora da régua: nada pelo WhatsApp
           try {
             // regra única de contato, por canal: e-mail suprimido ou telefone bloqueado não recebem; sem canal liberado, nem gera cupom
             const dEmail = customer.email && config.email_enabled && config.email_integration_id ? await canContact(supabase, tenantId, { email: customer.email }, 'birthday') : null;
-            const dWa = customer.phone && whatsappConfig ? await canContact(supabase, tenantId, { phone: customer.phone }, 'birthday') : null;
+            const dWa = waPhone && whatsappConfig ? await canContact(supabase, tenantId, { phone: waPhone }, 'birthday') : null;
             const emailBlocked = !!dEmail && !dEmail.ok;
             const waBlocked = !!dWa && !dWa.ok;
             if ((dEmail || dWa) && (!dEmail || emailBlocked) && (!dWa || waBlocked)) {
@@ -299,7 +317,7 @@ Deno.serve(async (req) => {
             }
 
             // ritmo por número (todas as automações somadas): sem a vez, para esta rodada antes de reservar (volta em 10 min)
-            if (whatsappConfig && customer.phone && !waBlocked && !(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo'))) {
+            if (whatsappConfig && waPhone && !waBlocked && !(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo'))) {
               log.info(`[BIRTHDAY] ${PACED_NOTE}: próxima rodada`);
               break;
             }
@@ -320,8 +338,8 @@ Deno.serve(async (req) => {
             // (antes o cupom era criado e ficava ativo na loja sem ninguém receber).
             const emailUsable = !!(config.email_enabled && config.email_integration_id && customer.email && !emailBlocked);
             let waNoAccount = false;
-            if (whatsappConfig && customer.phone && !waBlocked) {
-              const exists = await whatsappExists(whatsappConfig.evolutionApiUrl, whatsappConfig.evolutionApiKey, String(whatsappConfig.instanceName), formatPhoneNumber(customer.phone));
+            if (whatsappConfig && waPhone && !waBlocked) {
+              const exists = await whatsappExists(whatsappConfig.evolutionApiUrl, whatsappConfig.evolutionApiKey, String(whatsappConfig.instanceName), formatPhoneNumber(waPhone));
               waNoAccount = exists === false;
             }
             if (waNoAccount && !emailUsable) {
@@ -375,8 +393,8 @@ Deno.serve(async (req) => {
             let errorMsg: string | null = null;
 
             // Send WhatsApp
-            if (whatsappConfig && customer.phone && !waBlocked && !waNoAccount) {
-              const result = await sendWhatsAppMessage(whatsappConfig, customer.phone, message);
+            if (whatsappConfig && waPhone && !waBlocked && !waNoAccount) {
+              const result = await sendWhatsAppMessage(whatsappConfig, waPhone, message);
               if (result.success) {
                 sent = true; waSent = true;
                 log.info(`[BIRTHDAY] ✅ WhatsApp sent to ${customer.name}`);
@@ -387,7 +405,7 @@ Deno.serve(async (req) => {
                     await ensureAutomationConversation({
                       supabase,
                       tenantId,
-                      customerPhone: customer.phone,
+                      customerPhone: waPhone,
                       integrationId: config.whatsapp_integration_id,
                       messageContent: message,
                       automationType: 'birthday',
