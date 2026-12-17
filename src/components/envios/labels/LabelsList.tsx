@@ -67,7 +67,7 @@ const LabelRow = memo(function LabelRow({ label: l, checked, onToggle, disabled 
         onCheckedChange={(c) => onToggle(key, c === true)}
         aria-label={`Selecionar ${l.orderNumber ? `pedido ${l.orderNumber}` : 'etiqueta'}`}
       />
-      <label htmlFor={id} className={cn('grid min-w-0 flex-1 gap-1 md:grid-cols-[7rem_minmax(0,1fr)_minmax(0,14rem)_9rem] md:items-center md:gap-4', l.canPrint && 'cursor-pointer')}>
+      <label htmlFor={id} className={cn('grid min-w-0 flex-1 gap-1 md:grid-cols-[7rem_minmax(0,1fr)_minmax(0,14rem)_11rem] md:items-center md:gap-4', l.canPrint && 'cursor-pointer')}>
         <span className="text-base font-semibold tabular-nums">{l.orderNumber ? `#${l.orderNumber}` : 'Sem pedido'}</span>
         <span className="min-w-0">
           <span className="block truncate font-medium">{l.recipient ?? 'Destinatário não informado'}</span>

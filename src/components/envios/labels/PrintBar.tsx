@@ -44,16 +44,18 @@ export function PrintBar({ orders, sheets, daceOrders, includeDace, onIncludeDac
     : 'Montando o arquivo 10×15…';
 
   return (
-    <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:-mx-6 md:px-6">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <SheetGlyphs orders={orders} withDace={includeDace && daceOrders > 0} />
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">
-            {orders} {orders === 1 ? 'pedido' : 'pedidos'} · {sheets} {sheets === 1 ? 'folha' : 'folhas'} 10×15
-          </p>
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            {status ?? (includeDace && daceOrders > 0 ? 'Etiqueta e DACE de cada pedido, uma depois da outra' : 'Só as etiquetas')}
-          </p>
+    <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 py-3 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.35)] md:-mx-6 md:px-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <SheetGlyphs orders={orders} withDace={includeDace && daceOrders > 0} />
+          <div className="min-w-0">
+            <p className="font-medium">
+              {orders} {orders === 1 ? 'pedido' : 'pedidos'} · {sheets} {sheets === 1 ? 'folha' : 'folhas'} 10×15
+            </p>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {status ?? (includeDace && daceOrders > 0 ? 'Etiqueta e DACE de cada pedido, uma depois da outra' : 'Só as etiquetas')}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Switch id="include-dace" checked={includeDace} onCheckedChange={onIncludeDaceChange} disabled={busy || daceOrders === 0} />
@@ -61,7 +63,7 @@ export function PrintBar({ orders, sheets, daceOrders, includeDace, onIncludeDac
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" onClick={onClear} disabled={busy}>Limpar</Button>
-          <Button onClick={onPrint} disabled={busy || orders === 0}>
+          <Button onClick={onPrint} disabled={busy || orders === 0} className="flex-1 sm:flex-none">
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
             {busy ? 'Preparando…' : `Imprimir ${orders === 1 ? 'etiqueta' : `${orders} etiquetas`}`}
           </Button>
