@@ -77,7 +77,7 @@ export function RFMEvolution({ integrationId }: { integrationId: string }) {
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 {changes.map((d) => (
-                  <ReferenceLine key={d} x={d} strokeDasharray="4 4" className="stroke-muted-foreground" label={{ value: 'régua mudou', position: 'top', fontSize: 11 }} />
+                  <ReferenceLine key={d} x={d} strokeDasharray="4 4" className="stroke-muted-foreground" label={{ value: 'régua mudou', position: 'insideTopRight', fontSize: 11 }} />
                 ))}
                 {segments.map((s, i) => (
                   <Line key={s} type="monotone" dataKey={s} name={s} stroke={SERIES_VARS[i]} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />

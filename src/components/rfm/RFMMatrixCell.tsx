@@ -54,7 +54,8 @@ export const RFMMatrixCell = memo(function RFMMatrixCell({ cell, metric, max, ac
         {empty ? '—' : metric === 'customers' ? int(value) : brlCompact(value)}
       </span>
       {!empty && top && (
-        <span className="line-clamp-2 text-[10px] leading-tight text-foreground/80 sm:text-xs">
+        // no celular o quadrado tem ~30 px úteis e o nome sairia cortado: fica só o número e a cor (o toque abre o detalhe)
+        <span className="hidden text-xs leading-tight text-foreground/80 sm:line-clamp-2">
           {top.name}
           {extra > 0 && <span className="text-muted-foreground"> +{extra}</span>}
         </span>

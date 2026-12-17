@@ -18,7 +18,7 @@ export function SegmentLabel({ name, inWindow }: { name: string | null; inWindow
 }
 
 function MobileLabel({ children }: { children: string }) {
-  return <span className="block text-[11px] text-muted-foreground md:hidden">{children}</span>;
+  return <span className="block whitespace-nowrap text-[11px] text-muted-foreground md:hidden">{children}</span>;
 }
 
 interface Props {
@@ -38,7 +38,8 @@ export const RFMClientRow = memo(function RFMClientRow({ row, onOpen }: Props) {
         type="button"
         onClick={() => onOpen(row)}
         className={cn(
-          'grid w-full grid-cols-3 gap-x-3 gap-y-2 px-3 py-3 text-left md:items-center',
+          // no celular a coluna da data é a mais larga ("Última compra" e a data cabem numa linha)
+          'grid w-full grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)] gap-x-3 gap-y-2 px-3 py-3 text-left md:items-center',
           CLIENT_GRID,
           'hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         )}

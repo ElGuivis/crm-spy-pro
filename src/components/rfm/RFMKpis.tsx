@@ -41,23 +41,23 @@ export function RFMKpis({ overview, onShowHistoric }: { overview: RFMOverview; o
         <Tile label="Valor médio por pedido" value={brlCents(t.avg_ticket_active)} hint={`Pedidos dos últimos ${months} meses`} />
       </div>
 
-      <div className="flex flex-col gap-3 rounded-lg border border-dashed bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <HistoricIcon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-          <div>
-            <p className="text-sm">
-              <span className="font-semibold tabular-nums">{int(t.customers_historic)}</span> clientes na base histórica
-              <span className="text-muted-foreground"> (sem compra há mais de {months} meses; gastaram {brl(t.revenue_historic)} no passado)</span>
-            </p>
-            <p className="text-xs text-muted-foreground">Ficam fora da matriz. {RFM_HISTORIC.action}</p>
+      {t.customers_historic > 0 && (
+        <div className="flex flex-col gap-3 rounded-lg border border-dashed bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <HistoricIcon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+            <div>
+              <p className="text-sm">
+                <span className="font-semibold tabular-nums">{int(t.customers_historic)}</span> clientes na base histórica
+                <span className="text-muted-foreground"> (sem compra há mais de {months} meses; gastaram {brl(t.revenue_historic)} no passado)</span>
+              </p>
+              <p className="text-xs text-muted-foreground">Ficam fora da matriz. {RFM_HISTORIC.action}</p>
+            </div>
           </div>
-        </div>
-        {t.customers_historic > 0 && (
           <Button variant="outline" size="sm" onClick={onShowHistoric} className="shrink-0">
             Ver lista
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

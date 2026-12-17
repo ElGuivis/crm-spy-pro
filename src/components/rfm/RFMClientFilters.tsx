@@ -63,7 +63,7 @@ export function RFMClientFilters({ filter, onChange, bounds, months }: RFMClient
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1">
           <Label htmlFor="rfm-f-base" className="text-xs text-muted-foreground">Clientes</Label>
           <Select value={filter.base} onValueChange={(v) => setBase(v as RFMClientBase)}>
