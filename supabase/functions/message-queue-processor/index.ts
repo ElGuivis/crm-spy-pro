@@ -5,7 +5,7 @@ import { readSmtpPassword } from "../_shared/credential-helpers.ts";
 import { sendEmail as sharedSendEmail, getEmailConfig } from "../_shared/email-sender.ts";
 import { unsubscribeFor, withHtmlFooter, type SystemEmailKind } from "../_shared/email-unsubscribe-link.ts";
 import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
-import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
+import { claimWhatsAppSlot, PACED_NOTE, queueMessageKind, type WaSendKind } from "../_shared/whatsapp-pace.ts";
 import { applyTracking, lookupTracking, normStatus } from "../_shared/order-notification-render.ts";
 import { nextWindowOpen } from "../_shared/send-window.ts";
 import { customerRepliedSince, isNotConcludedStatus, NOT_CONCLUDED_GRACE_MIN, notConcludedVerdict } from "./superseded.ts";
@@ -96,7 +96,10 @@ Deno.serve(async (req) => {
     let sent = 0, failed = 0, retrying = 0;
 
     const downIntegrations = new Set<string>(); // números que responderam "sessão fechada" nesta rodada: não insiste
-    const pacedInstances = new Set<string>(); // números sem a vez nesta rodada (ritmo de envio): o resto espera a próxima
+    // número+tipo sem a vez nesta rodada (ritmo, limite do dia ou recuperação): o resto daquele tipo espera a próxima.
+    // Aviso de pedido sem a vez = ritmo (vale para todos os tipos); lembrete/promoção pode ser só o limite do dia.
+    const pacedInstances = new Set<string>();
+    const STRICTER: Record<WaSendKind, WaSendKind[]> = { transactional: ['transactional', 'reminder', 'promo'], reminder: ['reminder', 'promo'], promo: ['promo'] };
     let paced = 0;
     const holdForReconnect = async (m: { id: string; created_at?: string | null }): Promise<boolean> => {
       const ageH = m.created_at ? (Date.now() - Date.parse(m.created_at)) / 3_600_000 : 0;
@@ -305,8 +308,9 @@ Deno.serve(async (req) => {
             const instanceName = (metadata.instanceName || metadata.instance_name) as string;
             // ritmo por número (todas as automações somadas): sem a vez, volta para a fila sem gastar tentativa e sem mudar
             // next_retry_at (sai na próxima rodada, na mesma ordem). Antes a rodada mandava até 50 seguidas, sem pausa.
-            if (instanceName && (pacedInstances.has(instanceName) || !(await claimWhatsAppSlot(supabase, instanceName)))) {
-              pacedInstances.add(instanceName);
+            const sendKind = queueMessageKind(msg.reference_type, msg.metadata?.kind as string | undefined);
+            if (instanceName && (pacedInstances.has(`${instanceName}:${sendKind}`) || !(await claimWhatsAppSlot(supabase, instanceName, sendKind)))) {
+              for (const k of STRICTER[sendKind]) pacedInstances.add(`${instanceName}:${k}`);
               await supabase.from('message_queue').update({ status: 'pending', last_error: PACED_NOTE }).eq('id', msg.id);
               paced++;
               continue;

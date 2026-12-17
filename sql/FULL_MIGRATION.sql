@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict RDOSCl4e7Z8tmN0edwVSrsWcRthbZ8oJ8FbH8QLSVIihmTlPa1CF1dnLDLqz3a6
+\restrict VPLeMwZkaIqmAdeGwPxbMD8gaJkiYiQyMlIxkZOXEpvNoT6ILDcAsqoVFHdrAxY
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -876,18 +876,23 @@ $$;
 
 
 --
--- Name: claim_whatsapp_send_slot(text); Type: FUNCTION; Schema: public; Owner: -
+-- Name: claim_whatsapp_send_slot(text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.claim_whatsapp_send_slot(p_instance text) RETURNS boolean
+CREATE FUNCTION public.claim_whatsapp_send_slot(p_instance text, p_kind text DEFAULT 'promo'::text) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 DECLARE
-  v_now  timestamptz := clock_timestamp();
-  v_row  public.whatsapp_send_pace%ROWTYPE;
-  v_warm timestamptz;
-  v_gap  double precision;
+  v_now      timestamptz := clock_timestamp();
+  v_today    date := (clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date;
+  v_kind     text := CASE WHEN p_kind IN ('transactional', 'reminder', 'promo') THEN p_kind ELSE 'promo' END;
+  v_row      public.whatsapp_send_pace%ROWTYPE;
+  v_warm     timestamptz;
+  v_recovery boolean;
+  v_mkt      integer;
+  v_promo    integer;
+  v_base     double precision;
 BEGIN
   IF coalesce(p_instance, '') = '' THEN RETURN true; END IF;
 
@@ -897,15 +902,37 @@ BEGIN
   SELECT * INTO v_row FROM public.whatsapp_send_pace WHERE instance_name = p_instance FOR UPDATE;
   IF v_row.next_slot_at > v_now THEN RETURN false; END IF;
 
+  v_recovery := v_row.recovery_until IS NOT NULL AND v_row.recovery_until > v_now;
+  -- contagem do dia (Brasília): dia novo começa do zero
+  v_mkt   := CASE WHEN v_row.day = v_today THEN v_row.day_marketing ELSE 0 END;
+  v_promo := CASE WHEN v_row.day = v_today THEN v_row.day_promo ELSE 0 END;
+
+  IF v_kind <> 'transactional' THEN
+    IF v_recovery THEN RETURN false; END IF;
+    IF v_mkt >= v_row.marketing_daily_cap THEN RETURN false; END IF;
+    IF v_kind = 'promo' AND v_promo >= v_row.promo_daily_cap THEN RETURN false; END IF;
+  END IF;
+
   v_warm := v_row.warm_until;
   IF v_row.last_sent_at IS NULL OR v_row.last_sent_at < v_now - interval '3 hours' THEN
     v_warm := greatest(coalesce(v_warm, v_now), v_now + interval '30 minutes');
   END IF;
-  -- intervalo com variação de ±20% (não sai em cadência fixa)
-  v_gap := (CASE WHEN v_warm > v_now THEN 90 ELSE 30 END) * (0.8 + random() * 0.4);
+
+  v_base := CASE
+    WHEN v_recovery THEN 180
+    WHEN v_warm > v_now THEN 90
+    WHEN v_kind = 'transactional' THEN 30
+    ELSE 90
+  END;
 
   UPDATE public.whatsapp_send_pace
-     SET next_slot_at = v_now + make_interval(secs => v_gap), last_sent_at = v_now, warm_until = v_warm, updated_at = v_now
+     SET next_slot_at  = v_now + make_interval(secs => v_base * (0.7 + random() * 0.6)),
+         last_sent_at  = v_now,
+         warm_until    = v_warm,
+         day           = v_today,
+         day_marketing = v_mkt + CASE WHEN v_kind <> 'transactional' THEN 1 ELSE 0 END,
+         day_promo     = v_promo + CASE WHEN v_kind = 'promo' THEN 1 ELSE 0 END,
+         updated_at    = v_now
    WHERE instance_name = p_instance;
   RETURN true;
 END;
@@ -7515,12 +7542,23 @@ CREATE FUNCTION public.whatsapp_pace_on_reconnect() RETURNS trigger
 DECLARE
   v_inst text := coalesce(NEW.metadata->>'instanceName', NEW.metadata->>'instance_name');
 BEGIN
-  IF NEW.type = 'evolution_whatsapp' AND NEW.status = 'connected' AND OLD.status IS DISTINCT FROM 'connected' AND coalesce(v_inst, '') <> '' THEN
+  IF NEW.type IS DISTINCT FROM 'evolution_whatsapp' OR coalesce(v_inst, '') = '' THEN RETURN NEW; END IF;
+
+  IF NEW.status = 'connected' AND OLD.status IS DISTINCT FROM 'connected' THEN
     INSERT INTO public.whatsapp_send_pace (instance_name, next_slot_at, warm_until)
     VALUES (v_inst, now() + interval '2 minutes', now() + interval '2 hours')
     ON CONFLICT (instance_name) DO UPDATE
-      SET next_slot_at = greatest(public.whatsapp_send_pace.next_slot_at, EXCLUDED.next_slot_at),
-          warm_until = EXCLUDED.warm_until, updated_at = now();
+      SET next_slot_at   = greatest(public.whatsapp_send_pace.next_slot_at, EXCLUDED.next_slot_at),
+          warm_until     = EXCLUDED.warm_until,
+          recovery_until = CASE WHEN public.whatsapp_send_pace.down_since < now() - interval '1 hour'
+                                THEN greatest(coalesce(public.whatsapp_send_pace.recovery_until, now()), now() + interval '72 hours')
+                                ELSE public.whatsapp_send_pace.recovery_until END,
+          down_since     = NULL,
+          updated_at     = now();
+  ELSIF OLD.status = 'connected' AND NEW.status IS DISTINCT FROM 'connected' THEN
+    INSERT INTO public.whatsapp_send_pace (instance_name, down_since) VALUES (v_inst, now())
+    ON CONFLICT (instance_name) DO UPDATE
+      SET down_since = coalesce(public.whatsapp_send_pace.down_since, now()), updated_at = now();
   END IF;
   RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
@@ -12737,7 +12775,14 @@ CREATE TABLE public.whatsapp_send_pace (
     next_slot_at timestamp with time zone DEFAULT now() NOT NULL,
     last_sent_at timestamp with time zone,
     warm_until timestamp with time zone,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    down_since timestamp with time zone,
+    recovery_until timestamp with time zone,
+    day date,
+    day_marketing integer DEFAULT 0 NOT NULL,
+    day_promo integer DEFAULT 0 NOT NULL,
+    marketing_daily_cap integer DEFAULT 25 NOT NULL,
+    promo_daily_cap integer DEFAULT 8 NOT NULL
 );
 
 
@@ -26678,5 +26723,5 @@ ALTER TABLE public.whatsapp_send_pace ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict RDOSCl4e7Z8tmN0edwVSrsWcRthbZ8oJ8FbH8QLSVIihmTlPa1CF1dnLDLqz3a6
+\unrestrict VPLeMwZkaIqmAdeGwPxbMD8gaJkiYiQyMlIxkZOXEpvNoT6ILDcAsqoVFHdrAxY
 

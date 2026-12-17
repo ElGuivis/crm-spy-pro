@@ -6,7 +6,7 @@ import { liAuthHeader } from "../_shared/li-auth.ts";
 import { getAutomationConfig, optOutAutomation } from "../_shared/li-marketing.ts";
 import { cartUrl, inQuietHours, nextDueStep, stepChannels, type FlowStep } from "../_shared/abandonment-render.ts";
 import { shortLinkFor } from "../_shared/short-links.ts";
-import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
+import { abandonmentKind, claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
 import { closeEmailSessions, sendEmailStep } from "./email-step.ts";
 import { hasWhatsApp, loadWhatsAppInstance, sendWhatsAppStep } from "./whatsapp-step.ts";
 import { issueStepCoupon, NO_COUPON } from "./coupon-step.ts";
@@ -231,7 +231,7 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
         await record("whatsapp", "skipped", { reason: "número sem WhatsApp" }); stats.skipped++; continue;
       }
       // ritmo por número (todas as automações somadas): sem a vez, a etapa espera a próxima rodada (nada é gravado)
-      if (channel === "whatsapp" && !(await claimWhatsAppSlot(supabase, instance))) { waPaced = true; stats.note = PACED_NOTE; continue; }
+      if (channel === "whatsapp" && !(await claimWhatsAppSlot(supabase, instance, abandonmentKind(flow.kind)))) { waPaced = true; stats.note = PACED_NOTE; continue; }
       willSend.push(channel);
     }
     if (!willSend.length) continue;

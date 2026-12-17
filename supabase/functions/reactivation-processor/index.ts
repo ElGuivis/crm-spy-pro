@@ -184,7 +184,7 @@ Deno.serve(async (req) => {
           if (!rule.ok) { log.info(`[REACTIVATION] ${customer.name}: pulado pelas regras de contato (${rule.reason})`); continue; }
 
           // ritmo por número (todas as automações somadas): sem a vez, para esta rodada antes de reservar (o cliente segue elegível)
-          if (!(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName))) { log.info(`[REACTIVATION] ${PACED_NOTE}: próxima rodada`); break; }
+          if (!(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo'))) { log.info(`[REACTIVATION] ${PACED_NOTE}: próxima rodada`); break; }
 
           // RESERVA antes de qualquer cupom ou envio: o índice único (config, pessoa, compra, tentativa) impede que duas execuções
           // mandem a mesma mensagem; se o processo cair no meio, a reserva fica e o cliente NÃO recebe de novo.

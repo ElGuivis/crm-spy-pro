@@ -9,9 +9,12 @@ Por número ligado a uma integração `evolution_whatsapp` do CRM, verifica:
   not_receiving       - das 8h às 22h (Brasília): enviou 8+ mensagens em 3 h e não recebeu NENHUMA
                         conversa individual (caso Outback 26–27/11: "conectado" e surdo por 16 h)
   not_reaching_system - a Evolution recebeu 3+ mensagens (30 min) que não entraram no CRM (webhook falhando)
-  not_receiving (teste) - das 8h às 22h, a cada 15 min, cada número conectado recebe um "[spypro-ping]" de outro
-                        número nosso; se não chegar em 4 min, alarme (27/11: guivis surdo das 11:54 às 13:50).
-                        O whatsapp-webhook ignora o ping (não vira conversa, não aciona bot).
+  not_receiving (teste) - das 9h às 21h, número conectado que passou 3 h sem receber mensagem de cliente recebe um
+                        "[spypro-ping]" de outro número nosso (no máximo 1 a cada 3 h); se não chegar em 4 min, alarme
+                        (27/11: guivis surdo das 11:54 às 13:50). O whatsapp-webhook ignora o ping.
+                        17/12/2026: antes era a cada 15 min, das 8h às 22h (~56 mensagens iguais por dia saindo de cada
+                        número); com as quedas da UseChronic (WhatsApp derrubou o aparelho em 15/12 e 17/12) o teste
+                        passou a sair só quando falta movimento de verdade e nunca a partir de número em recuperação.
 Grava em public.whatsapp_health_alerts (1 aberto por número+tipo; resolve sozinho quando some).
 Migration 20261127000002. Log: /var/log/wa-health.log.
 """
@@ -21,7 +24,8 @@ from datetime import datetime, timedelta, timezone
 BRT = timezone(timedelta(hours=-3))
 PING_PREFIX = "[spypro-ping]"
 PING_STATE = "/opt/spypro-monitor/ping_state.json"
-PING_EVERY_MIN = 15
+PING_MIN_GAP_S = 3 * 3600   # no máximo 1 ping a cada 3 h por número
+PING_QUIET_S = 3 * 3600     # só testa quem passou 3 h sem receber mensagem de cliente
 PING_TIMEOUT_S = 240
 CONTENT_TYPES = ("conversation", "extendedTextMessage", "imageMessage", "audioMessage", "videoMessage", "documentMessage")
 
@@ -69,8 +73,17 @@ def send_text(url, key, inst, number, text):
     return json.load(urllib.request.urlopen(req, timeout=30)).get("key", {}).get("id")
 
 
+def received_recently(inst, now):
+    """Recebeu alguma mensagem individual de verdade (não o ping) nas últimas PING_QUIET_S?"""
+    got = evo_sql(f"""select count(*) from "Message" m join "Instance" i on i.id=m."instanceId"
+      where i.name={q(inst)} and m.key->>'fromMe'='false' and m.key->>'remoteJid' not like '%@g.us'
+        and m."messageTimestamp" > {int(now.timestamp()) - PING_QUIET_S}
+        and coalesce(m.message->>'conversation', m.message->'extendedTextMessage'->>'text','') not like '[spypro-ping]%'""")
+    return bool(got) and int(got[0][0] or 0) > 0
+
+
 def ping_probe(url, key, now, connected):
-    """connected: [(integ_id, inst, phone)] abertos. Confere os pings pendentes e manda novos a cada 15 min.
+    """connected: [(integ_id, inst, phone)] abertos. Confere os pings pendentes e manda novos só para quem está quieto.
     Devolve {inst: falha_dict} dos números que NÃO receberam o último ping."""
     try:
         st = json.load(open(PING_STATE))
@@ -89,13 +102,20 @@ def ping_probe(url, key, now, connected):
             p["result"] = "ok"; failed.pop(inst, None)
         elif now.timestamp() - p["sent_at"] > PING_TIMEOUT_S:
             p["result"] = "fail"; failed[inst] = p
-    in_hours = 8 <= now.hour < 22
-    if in_hours and now.minute % PING_EVERY_MIN < 5 and len(connected) >= 2:
+    in_hours = 9 <= now.hour < 21
+    if in_hours and len(connected) >= 2:
+        # número em recuperação (voltou de uma queda há menos de 72 h, whatsapp_send_pace.recovery_until) não manda teste
+        resting = {r[0] for r in crm_sql("select instance_name from public.whatsapp_send_pace where recovery_until > now()")}
         for idx, (_, inst, phone) in enumerate(connected):
             prev = st.get(inst, {})
-            if prev.get("result") == "pending" or now.timestamp() - prev.get("sent_at", 0) < 600:
+            if prev.get("result") == "pending" or now.timestamp() - prev.get("sent_at", 0) < PING_MIN_GAP_S:
                 continue
-            sender = connected[(idx + 1) % len(connected)][1]
+            if received_recently(inst, now):
+                continue  # recebeu mensagem de cliente nas últimas 3 h: está recebendo, não precisa de teste
+            senders = [c[1] for c in connected[idx + 1:] + connected[:idx] if c[1] not in resting]
+            if not senders:
+                continue
+            sender = senders[0]
             text = f"{PING_PREFIX} teste automático de recebimento {now.strftime('%d/%m %H:%M')} - pode ignorar"
             try:
                 send_text(url, key, sender, phone, text)

@@ -14448,23 +14448,44 @@ export type Database = {
       }
       whatsapp_send_pace: {
         Row: {
+          day: string | null
+          day_marketing: number
+          day_promo: number
+          down_since: string | null
           instance_name: string
           last_sent_at: string | null
+          marketing_daily_cap: number
           next_slot_at: string
+          promo_daily_cap: number
+          recovery_until: string | null
           updated_at: string
           warm_until: string | null
         }
         Insert: {
+          day?: string | null
+          day_marketing?: number
+          day_promo?: number
+          down_since?: string | null
           instance_name: string
           last_sent_at?: string | null
+          marketing_daily_cap?: number
           next_slot_at?: string
+          promo_daily_cap?: number
+          recovery_until?: string | null
           updated_at?: string
           warm_until?: string | null
         }
         Update: {
+          day?: string | null
+          day_marketing?: number
+          day_promo?: number
+          down_since?: string | null
           instance_name?: string
           last_sent_at?: string | null
+          marketing_daily_cap?: number
           next_slot_at?: string
+          promo_daily_cap?: number
+          recovery_until?: string | null
           updated_at?: string
           warm_until?: string | null
         }
@@ -14906,7 +14927,7 @@ export type Database = {
         }[]
       }
       claim_whatsapp_send_slot: {
-        Args: { p_instance: string }
+        Args: { p_instance: string; p_kind?: string }
         Returns: boolean
       }
       cleanup_customer_touches: { Args: never; Returns: number }

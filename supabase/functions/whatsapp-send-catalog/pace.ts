@@ -5,7 +5,8 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4
  * (claim_whatsapp_send_slot, ~30 s): só garante um intervalo mínimo entre fotos no mesmo número, medido pela tabela
  * whatsapp_send_pace (vale entre chamadas: o navegador manda 1 produto com colagem por chamada).
  * Antes: 1,5 s entre produtos na mesma chamada e nenhum entre chamadas (rajadas de 18 fotos em 90 s, 15/12/2026).
- *  - normal ~4 s (±20%); nas 2 h depois de o número reconectar (warm_until, gravado pelo gatilho do ritmo) ~10 s;
+ *  - normal ~4 s (±20%); nas 2 h depois de o número reconectar (warm_until, gravado pelo gatilho do ritmo) e nas 72 h de
+ *    recuperação depois de uma queda longa (recovery_until, 17/12/2026) ~10 s;
  *  - fotos extras do mesmo produto (modo "separadas") ~2 s.
  * Cada foto enviada também empurra a próxima vez das automações (next_slot_at) para daqui a 30 s (90 s no aquecimento):
  * avisos de pedido/carrinho não saem no meio de um catálogo.
@@ -20,10 +21,12 @@ export interface PaceRow {
   next_slot_at: string | null;
   last_sent_at: string | null;
   warm_until: string | null;
+  recovery_until?: string | null;
 }
 
 const ms = (v: string | null | undefined) => (v ? Date.parse(v) : NaN);
-const isWarm = (row: PaceRow | null, nowMs: number) => (ms(row?.warm_until) || 0) > nowMs;
+const isWarm = (row: PaceRow | null, nowMs: number) =>
+  (ms(row?.warm_until) || 0) > nowMs || (ms(row?.recovery_until) || 0) > nowMs;
 
 /** Quanto esperar antes da próxima foto do catálogo neste número. `rand` em [0,1) dá a variação de ±20%. */
 export function catalogWaitMs(row: PaceRow | null, nowMs: number, rand = 0.5): number {
@@ -40,7 +43,7 @@ export function nextAutomationSlot(row: PaceRow | null, nowMs: number): string {
 }
 
 async function readPace(supabase: SupabaseClient, instance: string): Promise<PaceRow | null> {
-  const { data } = await supabase.from("whatsapp_send_pace").select("next_slot_at, last_sent_at, warm_until")
+  const { data } = await supabase.from("whatsapp_send_pace").select("next_slot_at, last_sent_at, warm_until, recovery_until")
     .eq("instance_name", instance).maybeSingle();
   return (data as PaceRow | null) ?? null;
 }

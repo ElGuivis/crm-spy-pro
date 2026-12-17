@@ -299,7 +299,7 @@ Deno.serve(async (req) => {
             }
 
             // ritmo por número (todas as automações somadas): sem a vez, para esta rodada antes de reservar (volta em 10 min)
-            if (whatsappConfig && customer.phone && !waBlocked && !(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName))) {
+            if (whatsappConfig && customer.phone && !waBlocked && !(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo'))) {
               log.info(`[BIRTHDAY] ${PACED_NOTE}: próxima rodada`);
               break;
             }

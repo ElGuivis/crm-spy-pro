@@ -157,7 +157,7 @@ Deno.serve(async (req) => {
           const metadata = config.whatsapp_integration.metadata as Record<string, unknown>;
           const instanceName = (metadata.instanceName || metadata.instance_name) as string;
           // ritmo por número: sem a vez agora, o lembrete vai para a fila (message_queue, mais abaixo), que também respeita o ritmo
-          if (instanceName && reminder.message && await claimWhatsAppSlot(supabase, instanceName)) {
+          if (instanceName && reminder.message && await claimWhatsAppSlot(supabase, instanceName, 'reminder')) {
             const waConfig: WhatsAppConfig = { evolutionApiUrl: evolutionUrl, evolutionApiKey, instanceName };
             const result = await sharedSendWhatsApp(waConfig, reminder.coupon.customer_phone, reminder.message);
             whatsappSent = result.success;

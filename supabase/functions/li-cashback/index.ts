@@ -394,7 +394,7 @@ Deno.serve(async (req) => {
         const metadata = whatsappIntegration.metadata as Record<string, unknown>;
         const instanceName = (metadata.instanceName || metadata.instance_name) as string;
         // ritmo por número: sem a vez agora, a mensagem vai para a fila (message_queue), que também respeita o ritmo
-        const hasTurn = !!instanceName && await claimWhatsAppSlot(supabase, instanceName);
+        const hasTurn = !!instanceName && await claimWhatsAppSlot(supabase, instanceName, 'transactional');
         if (instanceName && !hasTurn) whatsappError = PACED_NOTE;
 
         if (hasTurn) {
