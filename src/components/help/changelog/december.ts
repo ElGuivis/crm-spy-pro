@@ -3,6 +3,16 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.14.0',
+    date: '17 Dez 2026',
+    items: [
+      { type: 'feature', text: 'Atendimento: o botão de anexar (clipe) agora funciona. Mande fotos, vídeos, áudios, PDFs e outros arquivos de até 16 MB; o texto da caixa vira a legenda' },
+      { type: 'feature', text: 'No celular, "Tirar foto" abre a câmera para mandar a foto na hora; "Fotos e vídeos" abre a galeria' },
+      { type: 'improvement', text: 'No computador dá para arrastar o arquivo para a conversa ou colar uma imagem com Ctrl+V. Antes de enviar aparece a prévia, com o X para desistir' },
+      { type: 'improvement', text: 'Fotos grandes do celular são reduzidas antes de subir (mais rápido no 4G) e vídeos do iPhone saem como vídeo no WhatsApp do cliente' },
+    ],
+  },
+  {
     version: '4.13.0',
     date: '17 Dez 2026',
     items: [
