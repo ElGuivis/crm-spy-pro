@@ -1,83 +1,77 @@
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { ProductPhotosDialog } from "@/components/catalogo/ProductPhotosDialog";
-import type { CatalogProduct } from "@/components/catalogo/catalogoHelpers";
-import { Package, Send } from "lucide-react";
+import { Package, Store } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { useCatalogoProducts } from "@/hooks/useCatalogoProducts";
-import { useSendCatalog } from "@/hooks/useSendCatalog";
-import { CatalogPickerFilters } from "./catalog-picker/CatalogPickerFilters";
-import { CatalogPickerGrid } from "./catalog-picker/CatalogPickerGrid";
+import { useAuth } from "@/contexts/AuthContext";
+import { CatalogViewToggle } from "@/components/catalogo/CatalogViewToggle";
+import { useCatalogView } from "@/components/catalogo/useCatalogView";
+import { CatalogPickerBody } from "./catalog-picker/CatalogPickerBody";
+import { CatalogStoreSwitcher } from "./catalog-picker/CatalogStoreSwitcher";
+import { storeLabel, useCatalogStoreChoice, useCatalogStores } from "./catalog-picker/useCatalogStores";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  integrationId: string;
+  /** loja da caixa de entrada da conversa (`inboxes.integration_id`): a padrão quando não há escolha guardada */
+  defaultIntegrationId: string | null;
   contactPhone: string;
   conversationId: string;
   onSendNote: (content: string) => void;
 }
 
-export function CatalogPickerDialog({ open, onOpenChange, integrationId, contactPhone, onSendNote }: Props) {
-  const c = useCatalogoProducts(integrationId, open);
-  const sender = useSendCatalog({
-    integrationId,
-    contactPhone,
-    onSendNote,
-    onSent: () => { c.clearSelection(); onOpenChange(false); },
-  });
+/**
+ * Celular: tela cheia na área VISÍVEL (`--vv-*` do useVisualViewport, ligado em Atendimentos), então o rodapé
+ * com Enviar fica acima do teclado do iPhone. Antes: 85vh (maior que a tela com a barra do Safari à mostra).
+ */
+const CONTENT = [
+  "flex flex-col gap-0 overflow-hidden p-0 sm:h-[85dvh] sm:max-w-4xl",
+  "max-sm:left-0 max-sm:top-[var(--vv-top,0px)] max-sm:h-[var(--vv-height,100dvh)] max-sm:max-w-none",
+  "max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
+  "max-sm:data-[state=open]:slide-in-from-left-0 max-sm:data-[state=open]:slide-in-from-top-0",
+  "max-sm:data-[state=closed]:slide-out-to-left-0 max-sm:data-[state=closed]:slide-out-to-top-0",
+].join(" ");
 
-  const tokenCost = c.selectedProducts.length;
-  const [photoProduct, setPhotoProduct] = useState<CatalogProduct | null>(null);
+export function CatalogPickerDialog({ open, onOpenChange, defaultIntegrationId, contactPhone, conversationId, onSendNote }: Props) {
+  const { tenantId } = useAuth();
+  const { data: stores = [], isLoading: storesLoading } = useCatalogStores();
+  const { storeId, choose } = useCatalogStoreChoice(tenantId, defaultIntegrationId, stores, storesLoading);
+  const [view, setView] = useCatalogView();
+  const current = stores.find(s => s.id === storeId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl h-[85vh] flex flex-col p-0 gap-0">
-        <DialogHeader className="px-4 pt-4 pb-2 shrink-0">
-          <DialogTitle className="flex items-center gap-2">
-            <Package className="h-5 w-5 text-primary" />
-            Catálogo de Produtos
-          </DialogTitle>
-          <DialogDescription>
-            {c.integration?.name || "Loja"} — Selecione produtos para enviar ao cliente
-          </DialogDescription>
+      <DialogContent className={CONTENT}>
+        <DialogHeader className="shrink-0 flex-row items-center gap-2 space-y-0 px-3 pb-2 pr-14 pt-3 text-left sm:px-4 sm:pr-14 sm:pt-4">
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="flex items-center gap-2">
+              <Package className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+              Catálogo de produtos
+            </DialogTitle>
+            <DialogDescription className="truncate">
+              {stores.length > 1 ? "Escolha a loja e os produtos" : `${current ? storeLabel(current) : "Loja"} · toque nos produtos para escolher`}
+            </DialogDescription>
+          </div>
+          <CatalogViewToggle value={view} onChange={setView} />
         </DialogHeader>
 
-        <CatalogPickerFilters
-          c={c}
-          includePrice={sender.includePrice}
-          onIncludePriceChange={sender.setIncludePrice}
-          joinPhotos={sender.joinPhotos}
-          onJoinPhotosChange={sender.setJoinPhotos}
-        />
+        <CatalogStoreSwitcher stores={stores} value={storeId} onChange={choose} />
 
-        <CatalogPickerGrid
-          isLoading={c.isLoading}
-          products={c.filtered}
-          selectedIds={c.selectedIds}
-          onToggleSelect={c.toggleSelect}
-          onEditPhotos={setPhotoProduct}
-          photoCount={c.photoCount}
-        />
-
-        {c.selectedIds.size > 0 && (
-          <div className="border-t px-4 py-3 flex items-center justify-between bg-card shrink-0">
-            <span className="text-sm text-muted-foreground">
-              {c.selectedIds.size} produto{c.selectedIds.size > 1 ? "s" : ""} · {c.selectedProducts.reduce((n, p) => n + (p.sendImages?.length ?? 1), 0)} foto(s) · {tokenCost} token{tokenCost > 1 ? "s" : ""}
-            </span>
-            <Button onClick={() => sender.send(c.selectedProducts)} disabled={sender.sending} className="gap-2" size="sm">
-              <Send className="h-4 w-4" />
-              {sender.sending ? "Envio em andamento..." : "Enviar"}
-            </Button>
+        {storeId ? (
+          <CatalogPickerBody
+            key={storeId}
+            integrationId={storeId}
+            contactPhone={contactPhone}
+            conversationId={conversationId}
+            layout={view}
+            onSendNote={onSendNote}
+            onSent={() => onOpenChange(false)}
+          />
+        ) : !storesLoading && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
+            <Store className="h-10 w-10" aria-hidden />
+            <p className="font-medium text-foreground">Nenhuma loja de produtos conectada</p>
+            <p>Conecte a Loja Integrada ou o Bling em Integrações para mandar produtos pela conversa.</p>
           </div>
         )}
       </DialogContent>
-      <ProductPhotosDialog
-        product={photoProduct}
-        selected={photoProduct ? (c.photoChoice[photoProduct.id] ?? []) : []}
-        onClose={() => setPhotoProduct(null)}
-        onSave={(urls) => photoProduct && c.setPhotos(photoProduct.id, urls)}
-      />
     </Dialog>
   );
 }

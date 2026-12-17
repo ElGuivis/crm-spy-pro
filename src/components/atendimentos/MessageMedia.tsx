@@ -1,14 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { thumbUrl } from "@/components/catalogo/catalogoHelpers";
 
 interface MessageMediaProps {
   path: string;
   contentType: string;
 }
 
-/** Midia do cliente guardada no bucket privado chat-media (o webhook grava o caminho, nao uma URL). */
+/**
+ * Foto de produto enviada pelo Catálogo WhatsApp: link público da loja (CDN da Loja Integrada, foto do Bling
+ * ou nosso Storage público). Outros links (ex.: mídia cifrada do WhatsApp, mmg.whatsapp.net) não abrem no navegador.
+ */
+const PUBLIC_PRODUCT_PHOTO = /^https:\/\/(cdn\.awsli\.com\.br\/|orgbling\.s3\.amazonaws\.com\/|api\.spypro\.com\.br\/storage\/v1\/object\/public\/)/i;
+
+/** Mídia da conversa: do cliente fica no bucket privado chat-media (o webhook grava o caminho, não uma URL). */
 export function MessageMedia({ path, contentType }: MessageMediaProps) {
+  const isUrl = path.startsWith("http");
   const { data: url } = useQuery({
     queryKey: ["chat-media-url", path],
     queryFn: async () => {
@@ -17,13 +25,20 @@ export function MessageMedia({ path, contentType }: MessageMediaProps) {
       return data.signedUrl;
     },
     staleTime: 1000 * 60 * 50,
-    enabled: !path.startsWith("http"),
+    enabled: !isUrl,
   });
 
-  if (path.startsWith("http")) return null; // URL cifrada do WhatsApp: nao abre no navegador
+  if (isUrl) {
+    if (contentType !== "image" || !PUBLIC_PRODUCT_PHOTO.test(path)) return null;
+    return (
+      <a href={path} target="_blank" rel="noreferrer">
+        <img src={thumbUrl(path, 400)} alt="Foto do produto enviada" className="max-h-64 max-w-full rounded mb-1" loading="lazy" />
+      </a>
+    );
+  }
   if (!url) return <div className="h-24 w-40 rounded bg-muted/60 animate-pulse mb-1" />;
 
-  if (contentType === "image") return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Imagem recebida" className="max-h-64 rounded mb-1" loading="lazy" /></a>;
+  if (contentType === "image") return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Imagem recebida" className="max-h-64 max-w-full rounded mb-1" loading="lazy" /></a>;
   if (contentType === "audio") return <audio controls src={url} className="max-w-full mb-1" preload="none" />;
   if (contentType === "video") return <video controls src={url} className="max-h-64 rounded mb-1" preload="none" />;
   return (

@@ -1,78 +1,113 @@
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
+import { useEffect, useRef, useState } from "react";
+import { Package, AlertTriangle } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Package, ImageOff, Images } from "lucide-react";
-import { type CatalogProduct, formatCatalogCurrency, MAX_CATALOG_PHOTOS, thumbUrl } from "./catalogoHelpers";
-import { CatalogCardBits } from "./CatalogCardBits";
+import { cn } from "@/lib/utils";
+import type { CatalogProduct } from "./catalogoHelpers";
+import { CatalogProductCard, type CatalogLayout } from "./CatalogProductCard";
+
+/** Cartões montados por vez: a Use Chronic passa de 500 produtos e o celular travava montando todos com foto. */
+const PAGE = 48;
 
 interface Props {
   isLoading: boolean;
+  error?: unknown;
   products: CatalogProduct[];
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
-  /** abre a escolha de fotos do produto (só aparece nos selecionados com mais de uma foto) */
   onEditPhotos?: (p: CatalogProduct) => void;
-  photoCount?: (p: CatalogProduct) => number;
+  photoCount: (p: CatalogProduct) => number;
+  layout: CatalogLayout;
+  /** grade mais estreita (diálogo da conversa) */
+  dense?: boolean;
+  /** com filtro ligado, o estado vazio oferece limpar */
+  onClearFilters?: () => void;
 }
 
-export function CatalogoProductGrid({ isLoading, products, selectedIds, onToggleSelect, onEditPhotos, photoCount }: Props) {
+const GRID = {
+  list: "grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3",
+  grid: "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5",
+  gridDense: "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4",
+  listDense: "grid grid-cols-1 gap-2 md:grid-cols-2",
+};
+
+/** Lista de produtos do Catálogo WhatsApp (página e conversa): carregando, erro, vazio e cartões em lotes. */
+export function CatalogoProductGrid({ isLoading, error, products, selectedIds, onToggleSelect, onEditPhotos, photoCount, layout, dense, onClearFilters }: Props) {
+  const [limit, setLimit] = useState(PAGE);
+  const [shownFor, setShownFor] = useState(products);
+  // filtro mudou: volta ao 1º lote (estado derivado na renderização, sem efeito)
+  if (shownFor !== products) { setShownFor(products); setLimit(PAGE); }
+
+  const sentinel = useRef<HTMLButtonElement>(null);
+  const hasMore = products.length > limit;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !hasMore || typeof IntersectionObserver === "undefined") return;
+    // dentro do diálogo a rolagem é da caixa, não da página
+    const root = el.closest<HTMLElement>("[data-catalog-scroll]");
+    const io = new IntersectionObserver(
+      (entries) => { if (entries.some(e => e.isIntersecting)) setLimit(l => l + PAGE); },
+      { root, rootMargin: "600px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, limit]);
+
+  const cls = dense ? (layout === "list" ? GRID.listDense : GRID.gridDense) : GRID[layout];
+
   if (isLoading) {
     return (
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        {Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="h-72 rounded-lg" />)}
+      <div className={cls} aria-busy="true" aria-label="Carregando produtos">
+        {Array.from({ length: layout === "list" ? 8 : 10 }).map((_, i) => (
+          <Skeleton key={i} className={cn("rounded-lg", layout === "list" ? "h-24" : "aspect-[3/4]")} />
+        ))}
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div role="alert" className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground">
+        <AlertTriangle className="h-8 w-8 text-destructive" aria-hidden />
+        <p className="font-medium text-foreground">Não foi possível carregar os produtos desta loja.</p>
+        <p>Confira a conexão e abra o catálogo de novo.</p>
       </div>
     );
   }
 
   if (products.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-        <Package className="h-12 w-12 mb-4" />
-        <p className="text-lg font-medium">Nenhum produto encontrado</p>
-        <p className="text-sm">Ajuste os filtros ou sincronize produtos na página de Produtos.</p>
+      <div className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground">
+        <Package className="h-10 w-10" aria-hidden />
+        <p className="text-base font-medium text-foreground">Nenhum produto encontrado</p>
+        <p>Mude a busca ou os filtros. Produto novo aparece depois da sincronização da loja.</p>
+        {onClearFilters && <Button variant="outline" size="sm" className="mt-1 min-h-10" onClick={onClearFilters}>Limpar filtros</Button>}
       </div>
     );
   }
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-      {products.map(product => {
-        const selected = selectedIds.has(product.id);
-        return (
-          <Card
-            key={product.id}
-            className={`cursor-pointer transition-all hover:shadow-md ${selected ? "ring-2 ring-primary bg-primary/5" : ""}`}
-            onClick={() => onToggleSelect(product.id)}
-          >
-            <CardContent className="p-0">
-              <div className="relative aspect-square bg-muted rounded-t-lg overflow-hidden">
-                {product.imageUrl ? (
-                  <img src={thumbUrl(product.imageUrl)} alt={product.name} className="w-full h-full object-cover" loading="lazy" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <ImageOff className="h-8 w-8 text-muted-foreground" />
-                  </div>
-                )}
-                <div className="absolute top-2 left-2">
-                  <Checkbox checked={selected} className="bg-background" />
-                </div>
-                <Badge className="absolute top-2 right-2 bg-green-600 text-white text-xs">{product.stock} un</Badge>
-              </div>
-              <div className="p-3 space-y-1">
-                <p className="text-sm font-medium line-clamp-2 leading-tight">{product.name}</p>
-                <p className="text-base font-bold text-primary">{formatCatalogCurrency(product.price)}</p>
-                {selected && product.images.length > 1 && onEditPhotos && (
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onEditPhotos(product); }} className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs font-medium text-primary hover:bg-muted">
-                    <Images className="h-3 w-3" />Fotos {photoCount?.(product) ?? 1}/{MAX_CATALOG_PHOTOS}
-                  </button>
-                )}
-                <CatalogCardBits product={product} />
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })}
-    </div>
+    <>
+      <div className={cls}>
+        {products.slice(0, limit).map(p => (
+          <CatalogProductCard
+            key={p.id}
+            product={p}
+            layout={layout}
+            selected={selectedIds.has(p.id)}
+            photos={photoCount(p)}
+            onToggle={onToggleSelect}
+            onEditPhotos={onEditPhotos}
+          />
+        ))}
+      </div>
+      {hasMore && (
+        <div className="flex justify-center pt-3">
+          <Button ref={sentinel} variant="outline" className="min-h-10" onClick={() => setLimit(l => l + PAGE)}>
+            Mostrar mais ({products.length - limit})
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

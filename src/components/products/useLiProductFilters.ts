@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { type CatalogProduct, type LiCatalogRow, normalizeLiCatalogRows } from "@/components/catalogo/catalogoHelpers";
 import {
-  type CatalogFilterState, DEFAULT_CATALOG_FILTERS, applyCatalogFilters, buildCatalogFilterOptions,
+  type CatalogFilterState, DEFAULT_CATALOG_FILTERS, applyCatalogFilters, buildCatalogFilterOptions, hasActiveFilters,
 } from "@/components/catalogo/catalogFilters";
 import type { Product } from "./products-helpers";
 
@@ -51,6 +51,7 @@ export function useLiProductFilters(
         variations: [],
         variants: c?.variants ?? [],
         onSite: p.active !== false,
+        brand: c?.brand ?? null,
         createdAt: c?.createdAt ?? p.updated_at_remote ?? null,
         source: "li",
       };
@@ -63,7 +64,7 @@ export function useLiProductFilters(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- getTotalStock muda junto com parentProducts
   }, [parentProducts, catalogById, filters]);
 
-  const anyFilter = !!(filters.search || filters.type || filters.color || filters.size || filters.onlyInStock);
+  const anyFilter = hasActiveFilters(filters, PRODUCTS_DEFAULTS);
 
   return { filters, setFilter, resetFilters, filterOptions, filteredProducts, anyFilter };
 }

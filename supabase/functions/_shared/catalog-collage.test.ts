@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { Image } from "https://deno.land/x/imagescript@1.3.0/mod.ts";
-import { collageSourceUrl, composeCollage } from "./catalog-collage.ts";
+import { collageLayout, collageSourceUrl, composeCollage } from "./catalog-collage.ts";
 import { resampleLanczos } from "./image-resample.ts";
 
 const photo = (w: number, h: number, color: number) => new Image(w, h).fill(color);
@@ -23,10 +23,41 @@ Deno.test("composeCollage: 2 fotos ficam lado a lado, cada uma do tamanho da 1ª
 });
 
 Deno.test("composeCollage: foto de referência maior que 1200 px só é reduzida, nunca ampliada", () => {
-  const c = composeCollage([photo(2400, 1600, 0xff0000ff), photo(2400, 1600, 0x00ff00ff)]);
-  assertEquals([c.width, c.height], [1200 * 2 + 6, 800]);
-  const small = composeCollage([photo(400, 300, 0xff0000ff), photo(400, 300, 0x00ff00ff)]);
-  assertEquals([small.width, small.height], [806, 300]); // 400x300 não foi esticada
+  const c = composeCollage([photo(1600, 2400, 0xff0000ff), photo(1600, 2400, 0x00ff00ff)]);
+  assertEquals([c.width, c.height], [800 * 2 + 6, 1200]);
+  const small = composeCollage([photo(300, 400, 0xff0000ff), photo(300, 400, 0x00ff00ff)]);
+  assertEquals([small.width, small.height], [606, 400]); // 300x400 não foi esticada
+});
+
+Deno.test("composeCollage: foto do Bling em pé (1473x2000, reduzida a 884x1200) fica lado a lado, 1,48:1", () => {
+  const c = composeCollage([photo(884, 1200, 0xff0000ff), photo(884, 1200, 0x00ff00ff)]);
+  assertEquals([c.width, c.height], [1774, 1200]);
+});
+
+Deno.test("collageLayout: em pé (até 4:5) lado a lado; quadrada ou deitada, empilhada", () => {
+  assertEquals(collageLayout(682 / 1024, 2), "side-by-side");
+  assertEquals(collageLayout(0.8, 2), "side-by-side");
+  assertEquals(collageLayout(1, 2), "stacked");
+  assertEquals(collageLayout(1.5, 2), "stacked");
+  assertEquals(collageLayout(0.7365, 3), "hero-left");
+  assertEquals(collageLayout(1, 3), "hero-top");
+});
+
+Deno.test("composeCollage: 2 fotos quadradas ficam uma em cima da outra (antes 2:1, cada foto com 1/4 do balão)", () => {
+  const c = composeCollage([photo(1000, 1000, 0xff0000ff), photo(1000, 1000, 0x00ff00ff)]);
+  assertEquals([c.width, c.height], [1000, 2006]);
+  assertEquals(rgb(c, 500, 500), [255, 0, 0]);
+  assertEquals(rgb(c, 500, 1500), [0, 255, 0]);
+  const wide = composeCollage([photo(2400, 1600, 0xff0000ff), photo(2400, 1600, 0x00ff00ff)]);
+  assertEquals([wide.width, wide.height], [1200, 800 * 2 + 6]); // deitada: reduzida a 1200 px e empilhada
+});
+
+Deno.test("composeCollage: 3 fotos quadradas: a 1ª grande em cima e as outras duas embaixo", () => {
+  const c = composeCollage([photo(1000, 1000, 0xff0000ff), photo(1000, 1000, 0x00ff00ff), photo(800, 800, 0x0000ffff)]);
+  assertEquals([c.width, c.height], [1000, 1000 + 6 + 497]);
+  assertEquals(rgb(c, 500, 500), [255, 0, 0]);
+  assertEquals(rgb(c, 100, 1200), [0, 255, 0]);
+  assertEquals(rgb(c, 900, 1200), [0, 0, 255]);
 });
 
 Deno.test("composeCollage: so aceita 2 ou 3 fotos", () => {

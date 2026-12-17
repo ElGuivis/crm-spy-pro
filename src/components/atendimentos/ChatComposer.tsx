@@ -2,10 +2,10 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
-import { Send, StickyNote, Paperclip, ShoppingBag, Keyboard, Sparkles, Loader2, Languages } from "lucide-react";
+import { Send, StickyNote, Paperclip, Keyboard, Sparkles, Loader2, Languages } from "lucide-react";
 import { MacroPicker } from "./MacroPicker";
 import { TemplatePicker } from "./TemplatePicker";
-import { CatalogPickerDialog } from "./CatalogPickerDialog";
+import { ComposerCatalogButton } from "./catalog-picker/ComposerCatalogButton";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,13 +26,14 @@ interface ChatComposerProps {
   conversationId?: string | null;
   contactPhone?: string;
   integrationId?: string | null;
+  /** status do número da conversa (o catálogo fica desligado com o número desconectado) */
+  channelStatus?: "connected" | "disconnected" | null;
 }
 
-export function ChatComposer({ onSend, disabled, contactName, channelProvider, channelWabaId, channelPhoneNumberId, conversationId, contactPhone, integrationId }: ChatComposerProps) {
+export function ChatComposer({ onSend, disabled, contactName, channelProvider, channelWabaId, channelPhoneNumberId, conversationId, contactPhone, integrationId, channelStatus }: ChatComposerProps) {
   const { tenantId } = useAuth();
   const [text, setText] = useState('');
   const [isNote, setIsNote] = useState(false);
-  const [showCatalog, setShowCatalog] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [isTranslating, setIsTranslating] = useState(false);
@@ -230,16 +231,13 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
           />
         )}
 
-        {integrationId && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-9 w-9 md:h-7 md:w-7" onClick={() => setShowCatalog(true)}>
-                <ShoppingBag className="h-3.5 w-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="text-xs">Catálogo de produtos</TooltipContent>
-          </Tooltip>
-        )}
+        <ComposerCatalogButton
+          conversationId={conversationId}
+          integrationId={integrationId}
+          contactPhone={contactPhone}
+          channelStatus={channelStatus}
+          onSendNote={(note) => { Promise.resolve(onSend(note, 'internal_note')).catch(() => { /* o erro já aparece no aviso do envio */ }); }}
+        />
 
         <Tooltip>
           <TooltipTrigger asChild>
@@ -317,17 +315,6 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
         </Button>
       </div>
 
-      {/* Catalog Picker */}
-      {integrationId && conversationId && (
-        <CatalogPickerDialog
-          open={showCatalog}
-          onOpenChange={setShowCatalog}
-          integrationId={integrationId}
-          contactPhone={contactPhone || ''}
-          conversationId={conversationId}
-          onSendNote={(note) => { Promise.resolve(onSend(note, 'internal_note')).catch(() => { /* o erro já aparece no aviso do envio */ }); }}
-        />
-      )}
     </div>
   );
 }

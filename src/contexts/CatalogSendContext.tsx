@@ -55,10 +55,12 @@ export function CatalogSendProvider({ children }: { children: ReactNode }) {
       const pending = new Set(result.pending.map((p) => String(p.id)));
       job.onDone?.(job.products.filter((p) => !pending.has(String(p.id))), result);
       jobRef.current = { ...job, products: result.pending as CatalogSendJob["products"] };
-      setState((s) => (s ? { ...s, phase: "done", sent: result.sent, result, stopping: false } : s));
+      setState((s) => (s ? { ...s, phase: "done", sent: result.sent, result, stopping: false, error: result.error } : s));
+      // erro definitivo (número desconectado, cliente sem WhatsApp, sem saldo): aviso também fora do popup, que pode estar minimizado
+      if (result.fatal) toast({ title: "Envio do catálogo parado", description: result.fatal.message, variant: "destructive" });
     } catch (e) {
       const message = e instanceof Error ? e.message : "Não foi possível enviar.";
-      setState((s) => (s ? { ...s, phase: "done", stopping: false, error: message, result: { sent: 0, failed: job.products.length, images_sent: 0, token_cost: 0, pending: job.products, stopped: false } } : s));
+      setState((s) => (s ? { ...s, phase: "done", stopping: false, error: message, result: { sent: 0, failed: job.products.length, images_sent: 0, token_cost: 0, pending: job.products, stopped: false, error: message, fatal: null, recorded: [] } } : s));
       toast({ title: "Erro ao enviar o catálogo", description: message, variant: "destructive" });
     } finally {
       runningRef.current = false;

@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { CatalogFilterRow } from "@/components/catalogo/CatalogFilterRow";
+import { DEFAULT_CATALOG_FILTERS, hasActiveFilters } from "@/components/catalogo/catalogFilters";
 import { Label } from "@/components/ui/label";
 import { SyncStatusBadge } from "@/components/common/SyncStatusBadge";
 import { DeleteIntegrationDataButton } from "@/components/common/DeleteIntegrationDataButton";
@@ -51,7 +52,7 @@ export function BlingProductsContent({ integrationId }: BlingProductsContentProp
   }, [integrationId, refetchProducts]);
 
   useEffect(() => { setCurrentPage(1); }, [filters, setCurrentPage]);
-  const anyFilter = !!(filters.search || filters.type || filters.color || filters.size || filters.onlyInStock);
+  const anyFilter = hasActiveFilters(filters, { ...DEFAULT_CATALOG_FILTERS, onlyInStock: false });
 
   const isSyncing = syncStatus === "syncing" || syncStatus === "pending";
 

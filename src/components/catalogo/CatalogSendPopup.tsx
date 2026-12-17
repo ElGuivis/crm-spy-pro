@@ -13,6 +13,9 @@ interface Props {
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+/** Erros em que "Reenviar" repetiria o mesmo erro: cliente sem WhatsApp; loja com 2+ números sem escolha (escolher na janela de envio). */
+const NO_RETRY = new Set(["RECIPIENT_NOT_ON_WHATSAPP", "CHOOSE_WHATSAPP_NUMBER"]);
+
 /** Progresso do envio do catálogo: fica por cima de qualquer tela, pode ser minimizado e tem botão para interromper. */
 export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
   const [minimized, setMinimized] = useState(false);
@@ -21,11 +24,13 @@ export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
   if (!state) return null;
   const running = state.phase === "running";
   const failed = state.result?.failed ?? 0;
+  const fatal = state.result?.fatal ?? null;
+  const canRetry = !running && failed > 0 && !(fatal && NO_RETRY.has(fatal.code));
   const ok = !running && !failed && !state.error;
   const pct = state.total ? Math.round((state.sent / state.total) * 100) : 0;
   const title = running
     ? (state.stopping ? "Interrompendo..." : "Enviando...")
-    : ok ? "Catálogo enviado" : state.result?.stopped ? "Envio interrompido" : "Catálogo enviado em parte";
+    : fatal ? "Envio parado" : ok ? "Catálogo enviado" : state.result?.stopped ? "Envio interrompido" : "Catálogo enviado em parte";
   const Icon = running ? Loader2 : ok ? CheckCircle2 : AlertTriangle;
   const iconCls = running ? "animate-spin text-primary" : ok ? "text-green-600" : "text-destructive";
 
@@ -34,7 +39,7 @@ export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
       <button
         type="button"
         onClick={() => setMinimized(false)}
-        className="fixed bottom-4 right-4 z-[100] flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg max-md:bottom-20"
+        className="fixed bottom-4 right-4 z-[100] flex min-h-10 items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg max-md:bottom-20"
         aria-label="Abrir o progresso do envio"
       >
         <Icon className={`h-4 w-4 ${iconCls}`} />
@@ -53,8 +58,8 @@ export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
           <p className="truncate text-xs text-muted-foreground">Catálogo para {state.label}</p>
         </div>
         {running
-          ? <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setMinimized(true)} aria-label="Minimizar"><Minus className="h-4 w-4" /></Button>
-          : <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} aria-label="Fechar"><X className="h-4 w-4" /></Button>}
+          ? <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setMinimized(true)} aria-label="Minimizar"><Minus className="h-4 w-4" /></Button>
+          : <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={onClose} aria-label="Fechar"><X className="h-4 w-4" /></Button>}
       </div>
 
       <div className="mt-3 space-y-1.5">
@@ -63,19 +68,22 @@ export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
           {plural(state.sent, "produto")} de {state.total} enviado{state.sent === 1 ? "" : "s"}
           {!running && failed > 0 && <> · <span className="text-destructive">{failed} {failed > 1 ? "não saíram" : "não saiu"}</span></>}
         </p>
-        {state.error && <p className="text-xs text-destructive">{state.error}</p>}
+        {(fatal?.message ?? state.error) && <p role="alert" className="text-xs text-destructive">{fatal?.message ?? state.error}</p>}
+        {fatal?.code === "CHOOSE_WHATSAPP_NUMBER" && !!fatal.numbers?.length && (
+          <p className="text-xs text-muted-foreground">Números conectados: {fatal.numbers.map(n => n.name).join(", ")}. Escolha um na janela de envio e mande de novo.</p>
+        )}
         {running && <p className="text-xs text-muted-foreground">Pode navegar pelo sistema, mas não feche esta aba até terminar.</p>}
       </div>
 
       <div className="mt-3 flex justify-end gap-2">
         {running && (
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={onStop} disabled={state.stopping}>
+          <Button variant="outline" size="sm" className="min-h-10 gap-1.5" onClick={onStop} disabled={state.stopping}>
             <Square className="h-3.5 w-3.5" />
             {state.stopping ? "Terminando o produto atual..." : "Interromper"}
           </Button>
         )}
-        {!running && failed > 0 && (
-          <Button size="sm" className="gap-1.5" onClick={onRetry}>
+        {canRetry && (
+          <Button size="sm" className="min-h-10 gap-1.5" onClick={onRetry}>
             <RotateCcw className="h-3.5 w-3.5" />
             Reenviar {failed}
           </Button>

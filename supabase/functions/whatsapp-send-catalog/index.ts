@@ -4,195 +4,162 @@ import { requireUserAuth, assertTenantMatch } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
-import { pickCatalogImages, MAX_CATALOG_PHOTOS } from "../_shared/catalog-images.ts";
+import { pickCatalogImages } from "../_shared/catalog-images.ts";
 import { buildCollageBase64 } from "../_shared/catalog-collage.ts";
+import { describeMedia, sendCatalogMedia } from "./evolution.ts";
+import { resolveTarget, TargetError } from "./target.ts";
+import { registerCatalogSend, waitCatalogTurn } from "./pace.ts";
+import { recordCatalogMessage, touchConversation } from "./record.ts";
+import { runCatalogSend, type RunProduct } from "./run.ts";
 
-interface ProductPayload {
-  id: string;
-  name: string;
-  price: number | null;
-  stock: number;
-  image_url: string | null;
-  /** até 3 fotos do mesmo produto, na ordem de envio (a primeira leva a legenda); sem isto vale image_url */
-  image_urls?: string[];
-  variations: string[];
-  source: 'li' | 'bling';
+/**
+ * Catálogo pelo WhatsApp (fotos + legenda), pedido pelo atendente na conversa ou no menu Catálogo.
+ * Corpo: { tenant_id, integration_id (loja do catálogo), products[], include_price, include_sizes, include_code,
+ *          photo_layout: 'collage'|'separate', conversation_id? (conversa: número e telefone vêm dela),
+ *          phone + whatsapp_integration_id? (menu), sender_name? }
+ * Resposta 200: { sent, failed, skipped, images_sent, collages, token_cost, results[], fatal?, resolved_phone?, whatsapp_number }
+ * Erro antes de enviar (nada cobrado): { error (texto para a tela), code, numbers? } com 400/402/403/409.
+ * Envio em chamadas pequenas (o navegador manda 1 produto com colagem por chamada: limite de ~3 s de CPU do runtime).
+ */
+
+const MAX_PRODUCTS_PER_CALL = 20;
+const PRODUCT_BUDGET_MS = 95_000;  // não começa produto novo depois disso (envio de mídia tem até 35 s)
+const EXTRAS_BUDGET_MS = 110_000;  // nem foto extra; o runtime derruba a chamada por volta de 150 s
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface Body {
+  tenant_id?: string;
+  integration_id?: string;
+  phone?: string;
+  conversation_id?: string;
+  whatsapp_integration_id?: string;
+  include_price?: boolean;
+  include_sizes?: boolean;
+  /** legado: a tela do menu chamava de "estoque" e não era usado; agora liga os tamanhos */
+  include_stock?: boolean;
+  include_code?: boolean;
+  photo_layout?: "collage" | "separate";
+  sender_name?: string;
+  products?: unknown;
 }
 
 Deno.serve(async (req) => {
   const corsHeaders = getRestrictedCorsHeaders(req);
-
-  const cid = getCorrelationId(req);
-  const log = createLogger("whatsapp-send-catalog", cid);
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: corsHeaders });
-  }
+  const json = (payload: unknown, status = 200) =>
+    new Response(JSON.stringify(payload), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  const log = createLogger("whatsapp-send-catalog", getCorrelationId(req));
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { tenantId: authTenantId } = await requireUserAuth(req);
-
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+    const { tenantId, userId } = await requireUserAuth(req);
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const supabase = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const body = await req.json();
-    const { tenant_id, integration_id, phone, include_price, include_stock, send_as_document, products, photo_layout } = body as {
-      tenant_id: string;
-      integration_id: string;
-      phone: string;
-      include_price: boolean;
-      include_stock: boolean;
-      send_as_document: boolean;
-      products: ProductPayload[];
-      /** 'collage' (padrão) junta 2-3 fotos do produto numa imagem só, com a legenda; 'separate' manda uma mensagem por foto */
-      photo_layout?: 'collage' | 'separate';
-    };
-
-    assertTenantMatch(authTenantId, tenant_id, req);
-
-    if (!tenant_id || !phone || !products?.length) {
-      return new Response(JSON.stringify({ error: 'Missing required fields' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const body = (await req.json().catch(() => ({}))) as Body;
+    assertTenantMatch(tenantId, body.tenant_id, req);
+    const rawProducts = Array.isArray(body.products) ? body.products as Record<string, unknown>[] : [];
+    if (!body.tenant_id || !rawProducts.length) return json({ error: "Nenhum produto para enviar.", code: "MISSING_FIELDS" }, 400);
+    if (rawProducts.length > MAX_PRODUCTS_PER_CALL) return json({ error: "Produtos demais numa chamada.", code: "TOO_MANY_PRODUCTS" }, 400);
+    for (const id of [body.conversation_id, body.whatsapp_integration_id, body.integration_id]) {
+      if (id && !UUID.test(id)) return json({ error: "Identificador inválido.", code: "BAD_ID" }, 400);
     }
+    if (body.integration_id) await requireResource(supabase, "integrations", body.integration_id, tenantId, req);
 
-    // Validate integration ownership via requireResource
-    if (integration_id) {
-      await requireResource(supabase, "integrations", integration_id, authTenantId, req);
-    }
+    // Número da loja e telefone do cliente (na conversa: os dela). Número caído/ausente responde aqui, sem cobrar nada.
+    const target = await resolveTarget(supabase, tenantId, {
+      conversationId: body.conversation_id, whatsappIntegrationId: body.whatsapp_integration_id, phone: body.phone,
+    });
 
-    // Check token balance
-    const totalCost = products.length;
-    const { data: hasTokens } = await supabase.rpc('has_enough_tokens', { _tenant_id: authTenantId, _amount: totalCost });
+    const { data: hasTokens } = await supabase.rpc("has_enough_tokens", { _tenant_id: tenantId, _amount: rawProducts.length });
     if (!hasTokens) {
-      return new Response(JSON.stringify({ error: 'INSUFFICIENT_TOKENS', sent: 0, failed: products.length, token_cost: 0 }), {
-        status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return json({ error: `Saldo de tokens insuficiente: o envio custa ${rawProducts.length} token(s) (1 por produto).`, code: "INSUFFICIENT_TOKENS" }, 402);
     }
 
-    // Get WhatsApp config from integration — scoped to authenticated tenant
-    const { data: whatsappIntegrations } = await supabase
-      .from('integrations')
-      .select('id, metadata')
-      .eq('tenant_id', authTenantId)
-      .in('type', ['evolution_whatsapp'])
-      .eq('status', 'connected')
-      .limit(1);
-
-    if (!whatsappIntegrations?.length) {
-      return new Response(JSON.stringify({ error: 'No active WhatsApp integration found' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    const whatsappMeta = whatsappIntegrations[0].metadata as Record<string, unknown>;
-    const evolutionApiUrl = Deno.env.get('EVOLUTION_API_URL')!;
-    const evolutionApiKey = Deno.env.get('EVOLUTION_API_KEY')!;
-    const instanceName = whatsappMeta?.instance_name || whatsappMeta?.instanceName;
-
-    if (!instanceName) {
-      return new Response(JSON.stringify({ error: 'WhatsApp instance not configured' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    const phoneInfo = formatPhoneNumber(phone);
-    const numberToSend = phoneInfo.isLid ? `${phoneInfo.number}@lid` : phoneInfo.number;
-    const baseUrl = evolutionApiUrl.replace(/\/$/, '');
-
-    let sent = 0;        // produtos entregues (a 1ª foto saiu)
-    let failed = 0;      // produtos que não saíram
-    let skipped = 0;     // produtos que ficaram de fora por falta de tempo (não são cobrados)
-    let imagesSent = 0;  // fotos entregues no total
-    let collages = 0;    // produtos enviados com as fotos juntas numa imagem
-    const results: { id: string; status: 'sent' | 'failed' | 'skipped' }[] = []; // resultado por produto (o front reenvia o que falhou)
-    const useCollage = photo_layout !== 'separate';
-    const startedAt = Date.now();
-    const TIME_BUDGET_MS = 110_000;
-
-    const sendImage = async (media: string, caption?: string, isBase64 = false): Promise<boolean> => {
-      const response = await fetch(`${baseUrl}/message/sendMedia/${instanceName}`, {
-        method: 'POST',
-        headers: { 'apikey': evolutionApiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          number: numberToSend, mediatype: 'image', media, ...(caption ? { caption } : {}),
-          ...(isBase64 ? { mimetype: 'image/jpeg', fileName: 'produto.jpg' } : {}),
-        }),
-      });
-      if (!response.ok) log.error(`[CATALOG] ❌ Evolution recusou ${media}: ${await response.text()}`);
-      return response.ok;
+    const phoneInfo = formatPhoneNumber(target.phone);
+    const evo = {
+      baseUrl: (Deno.env.get("EVOLUTION_API_URL") ?? "").replace(/\/$/, ""),
+      apiKey: Deno.env.get("EVOLUTION_API_KEY") ?? "",
+      instance: target.instance,
     };
+    if (!evo.baseUrl || !evo.apiKey) return json({ error: "WhatsApp não configurado no servidor.", code: "SERVER_NOT_CONFIGURED" }, 500);
 
-    for (let i = 0; i < products.length; i++) {
-      const product = products[i];
-      if (Date.now() - startedAt > TIME_BUDGET_MS) { for (let k = i; k < products.length; k++) results.push({ id: String(products[k].id), status: 'skipped' }); skipped += products.length - i; log.info(`[CATALOG] Tempo esgotado: ${products.length - i} produto(s) não enviado(s)`); break; }
-      try {
-        // Legenda: nome + preço, só na primeira foto
-        let caption = `*${product.name}*`;
-        if (include_price && product.price) {
-          caption += `\n💰 R$ ${product.price.toFixed(2).replace('.', ',')}`;
-        }
+    const products: RunProduct[] = rawProducts.map((p) => ({
+      id: String(p.id ?? ""), name: p.name, price: p.price, sizes: p.sizes, sku: p.sku, source: p.source,
+      images: pickCatalogImages({ image_url: p.image_url as string | null, image_urls: p.image_urls }, { storageOrigin: supabaseUrl }),
+    }));
+    const agentName = (typeof body.sender_name === "string" && body.sender_name.trim().slice(0, 80)) || "Atendente";
+    const startedAt = Date.now();
+    let recordErrors = 0;
 
-        const images = pickCatalogImages(product).slice(0, MAX_CATALOG_PHOTOS);
-        if (images.length === 0) {
-          log.info(`[CATALOG] Skipping ${product.name} - no image`);
-          failed++; results.push({ id: String(product.id), status: 'failed' });
-          continue;
-        }
+    const run = await runCatalogSend({
+      products,
+      number: phoneInfo.isLid ? `${phoneInfo.number}@lid` : phoneInfo.number,
+      isLid: phoneInfo.isLid,
+      useCollage: body.photo_layout !== "separate",
+      caption: {
+        includePrice: body.include_price !== false,
+        includeSizes: body.include_sizes ?? body.include_stock ?? false,
+        includeCode: body.include_code === true,
+      },
+      productDeadline: startedAt + PRODUCT_BUDGET_MS,
+      extrasDeadline: startedAt + EXTRAS_BUDGET_MS,
+    }, {
+      send: async (number, media, caption, isBase64) => {
+        const r = await sendCatalogMedia(evo, number, media, caption, isBase64);
+        if (!r.ok) log.error(`[CATALOG] ❌ ${target.numberName}: ${describeMedia(media, isBase64)} → ${r.kind}: ${r.detail}`);
+        return r;
+      },
+      buildCollage: (urls) => buildCollageBase64(urls, supabaseUrl),
+      waitTurn: (deadline) => waitCatalogTurn(supabase, target.instance, deadline),
+      afterSend: async () => {
+        const err = await registerCatalogSend(supabase, target.instance);
+        if (err) log.warn(`[CATALOG] ritmo não registrado: ${err}`);
+      },
+      onProductSent: async (p, info) => {
+        if (!target.conversation) return false;
+        const err = await recordCatalogMessage(supabase, {
+          conversationId: target.conversation.id, tenantId, userId, agentName, caption: info.caption, mainPhoto: info.mainPhoto,
+          providerMessageId: info.messageId, product: { id: p.id, source: typeof p.source === "string" ? p.source : null },
+          photos: p.images.length, layout: info.layout,
+        });
+        if (err) { recordErrors++; log.error(`[CATALOG] histórico não gravado (${p.id}): ${err}`); }
+        return !err;
+      },
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      now: () => Date.now(),
+      log: (msg) => log.warn(`[CATALOG] ${msg}`),
+    });
 
-        log.info(`[CATALOG] Sending ${product.name} (${images.length} foto(s), ${useCollage && images.length > 1 ? 'colagem' : 'separadas'})`);
-
-        // Várias fotos: uma imagem só (colagem) com nome e preço na legenda; se a colagem falhar, manda separadas
-        if (useCollage && images.length > 1) {
-          let collage: string | null = null;
-          try { collage = await buildCollageBase64(images); } catch (e) { log.error(`[CATALOG] Colagem falhou para ${product.name}, enviando separadas:`, (e as Error).message); }
-          if (collage && await sendImage(collage, caption, true)) {
-            sent++; imagesSent += images.length; collages++; results.push({ id: String(product.id), status: 'sent' });
-            log.info(`[CATALOG] ✅ Sent ${product.name} (colagem)`);
-            if (i < products.length - 1) await new Promise(r => setTimeout(r, 1500));
-            continue;
-          }
-        }
-
-        if (await sendImage(images[0], caption)) {
-          sent++; imagesSent++; results.push({ id: String(product.id), status: 'sent' });
-          log.info(`[CATALOG] ✅ Sent ${product.name}`);
-          for (const extra of images.slice(1)) {
-            await new Promise(r => setTimeout(r, 1000));
-            if (await sendImage(extra)) imagesSent++;
-          }
-        } else {
-          failed++; results.push({ id: String(product.id), status: 'failed' });
-        }
-
-        // Rate limit delay (1.5s between products)
-        if (i < products.length - 1) await new Promise(r => setTimeout(r, 1500));
-      } catch (err) {
-        log.error(`[CATALOG] Exception sending ${product.name}:`, err);
-        failed++; results.push({ id: String(product.id), status: 'failed' });
+    if (run.sent > 0) {
+      const { error: tokenErr } = await supabase.rpc("deduct_tokens", {
+        _tenant_id: tenantId,
+        _amount: run.sent,
+        _type: "whatsapp_catalog",
+        _description: `Catálogo WhatsApp: ${run.sent} produto(s) enviado(s) (${run.imagesSent} foto(s))`,
+        _reference_id: body.integration_id ?? target.whatsappIntegrationId,
+      });
+      if (tokenErr) log.error(`[CATALOG] tokens não descontados (${run.sent}): ${tokenErr.message}`);
+      if (target.conversation) {
+        const err = await touchConversation(supabase, target.conversation, userId);
+        if (err) log.warn(`[CATALOG] conversa não atualizada: ${err}`);
       }
     }
+    log.info(`[CATALOG] ${target.numberName}: ${run.sent} enviado(s), ${run.failed} falha(s), ${run.skipped} pulado(s)` +
+      `${run.fatal ? `, parou: ${run.fatal.code}` : ""}${recordErrors ? `, ${recordErrors} sem histórico` : ""} em ${Date.now() - startedAt} ms`);
 
-    // Deduct tokens for successfully sent images
-    if (sent > 0) {
-      await supabase.rpc('deduct_tokens', {
-        _tenant_id: authTenantId,
-        _amount: sent,
-        _type: 'whatsapp_catalog',
-        _description: `Catálogo WhatsApp: ${sent} produto(s) enviado(s) (${imagesSent} foto(s))`,
-        _reference_id: integration_id,
-      });
-    }
-
-    return new Response(JSON.stringify({ sent, failed, skipped, images_sent: imagesSent, collages, token_cost: sent, results }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    return json({
+      sent: run.sent, failed: run.failed, skipped: run.skipped, images_sent: run.imagesSent, collages: run.collages,
+      token_cost: run.sent, results: run.results,
+      ...(run.fatal ? { fatal: run.fatal } : {}),
+      ...(run.resolvedNumber && !target.conversation ? { resolved_phone: run.resolvedNumber } : {}),
+      whatsapp_number: { id: target.whatsappIntegrationId, name: target.numberName },
     });
-
   } catch (error) {
     if (error instanceof Response) return error;
-    log.error('[CATALOG] Error:', error);
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    if (error instanceof TargetError) return json({ error: error.message, code: error.code, ...error.extra }, error.status);
+    log.error("[CATALOG] Error:", error);
+    return json({ error: "Erro inesperado ao enviar o catálogo.", code: "INTERNAL" }, 500);
   }
 });

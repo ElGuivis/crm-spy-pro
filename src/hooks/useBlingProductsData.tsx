@@ -75,7 +75,7 @@ export function useBlingProductsData(integrationId: string) {
           .range(from, from + PAGE - 1)
           .returns<BlingProduct[]>();
         if (error) throw error;
-        all.push(...(data ?? []));
+        all.push(...(data ?? []).filter(p => p.situacao !== "E")); // excluído no Bling continua no banco: não mostra
         if (!data || data.length < PAGE) return all;
       }
     },

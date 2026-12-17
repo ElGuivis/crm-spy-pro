@@ -324,6 +324,7 @@ export const ChatWindow = forwardRef<HTMLDivElement, ChatWindowProps>(function C
         conversationId={conversationId}
         contactPhone={contact?.phone || ''}
         integrationId={integrationId}
+        channelStatus={channelStatus}
       />
     </div>
   );
