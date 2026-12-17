@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTokens } from "@/contexts/TokenContext";
 import { useCatalogSend } from "@/contexts/CatalogSendContext";
 import { useToast } from "@/hooks/use-toast";
 import type { CatalogProduct } from "@/components/catalogo/catalogoHelpers";
 import { toCatalogPayload } from "@/components/catalogo/sendCatalogChunks";
+import { captionPayload, useCatalogCaptionPrefs } from "@/hooks/useCatalogCaptionPrefs";
 
 interface Options {
   /** loja do catálogo (Loja Integrada/Bling) */
@@ -27,13 +27,8 @@ export function useSendCatalog({ integrationId, contactPhone, conversationId, on
   const { balance } = useTokens();
   const { toast } = useToast();
   const { start, running } = useCatalogSend();
-  const [includePrice, setIncludePrice] = useState(true);
-  /** tamanhos com estoque na legenda ("📏 Tamanhos: P, M, G") */
-  const [includeSizes, setIncludeSizes] = useState(true);
-  /** código (SKU) na legenda */
-  const [includeCode, setIncludeCode] = useState(false);
-  /** junta as fotos de cada produto numa imagem só (colagem) com a legenda; desligado manda uma mensagem por foto */
-  const [joinPhotos, setJoinPhotos] = useState(true);
+  // o que vai junto da foto (nome, preço, tamanhos, código, juntar fotos): salvo no aparelho, igual na página do catálogo
+  const { prefs, update } = useCatalogCaptionPrefs();
 
   const send = (selected: CatalogProduct[]) => {
     if (!tenantId || selected.length === 0) return;
@@ -47,12 +42,11 @@ export function useSendCatalog({ integrationId, contactPhone, conversationId, on
       base: {
         tenant_id: tenantId, integration_id: integrationId, phone: contactPhone,
         ...(conversationId ? { conversation_id: conversationId } : {}),
-        include_price: includePrice, include_sizes: includeSizes, include_code: includeCode,
-        photo_layout: joinPhotos ? "collage" : "separate",
+        ...captionPayload(prefs),
         sender_name: meta?.full_name || user?.email || "Atendente",
       },
       products: selected.map(toCatalogPayload),
-      collage: joinPhotos,
+      collage: prefs.joinPhotos,
       label: contactPhone,
       onDone: (delivered, result) => {
         // o servidor grava no histórico cada produto enviado; a nota só cobre o que ficou sem registro (servidor antigo/falha)
@@ -65,8 +59,5 @@ export function useSendCatalog({ integrationId, contactPhone, conversationId, on
     if (started) onSent();
   };
 
-  return {
-    sending: running, includePrice, setIncludePrice, includeSizes, setIncludeSizes, includeCode, setIncludeCode,
-    joinPhotos, setJoinPhotos, send,
-  };
+  return { sending: running, prefs, update, send };
 }

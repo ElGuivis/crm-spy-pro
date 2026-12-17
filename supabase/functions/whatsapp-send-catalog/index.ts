@@ -5,16 +5,17 @@ import { requireResource } from "../_shared/resource-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { pickCatalogImages } from "../_shared/catalog-images.ts";
-import { buildCollageBase64 } from "../_shared/catalog-collage.ts";
+import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
+import { buildCollageJpeg } from "../_shared/catalog-collage.ts";
 import { describeMedia, sendCatalogMedia } from "./evolution.ts";
 import { resolveTarget, TargetError } from "./target.ts";
 import { registerCatalogSend, waitCatalogTurn } from "./pace.ts";
-import { recordCatalogMessage, touchConversation } from "./record.ts";
+import { recordCatalogExtra, recordCatalogMessage, storeCollage, touchConversation } from "./record.ts";
 import { runCatalogSend, type RunProduct } from "./run.ts";
 
 /**
  * Catálogo pelo WhatsApp (fotos + legenda), pedido pelo atendente na conversa ou no menu Catálogo.
- * Corpo: { tenant_id, integration_id (loja do catálogo), products[], include_price, include_sizes, include_code,
+ * Corpo: { tenant_id, integration_id (loja do catálogo), products[], include_name, include_price, include_sizes, include_code,
  *          photo_layout: 'collage'|'separate', conversation_id? (conversa: número e telefone vêm dela),
  *          phone + whatsapp_integration_id? (menu), sender_name? }
  * Resposta 200: { sent, failed, skipped, images_sent, collages, token_cost, results[], fatal?, resolved_phone?, whatsapp_number }
@@ -33,6 +34,8 @@ interface Body {
   phone?: string;
   conversation_id?: string;
   whatsapp_integration_id?: string;
+  /** nome do produto na legenda (padrão: sim). Tudo desligado = foto sem legenda */
+  include_name?: boolean;
   include_price?: boolean;
   include_sizes?: boolean;
   /** legado: a tela do menu chamava de "estoque" e não era usado; agora liga os tamanhos */
@@ -92,6 +95,9 @@ Deno.serve(async (req) => {
     const agentName = (typeof body.sender_name === "string" && body.sender_name.trim().slice(0, 80)) || "Atendente";
     const startedAt = Date.now();
     let recordErrors = 0;
+    // colagem do produto atual (o laço é sequencial): depois de enviada, vai para o histórico no lugar da 1ª foto
+    let lastCollage: { key: string; jpeg: Uint8Array } | null = null;
+    const conv = target.conversation;
 
     const run = await runCatalogSend({
       products,
@@ -99,6 +105,7 @@ Deno.serve(async (req) => {
       isLid: phoneInfo.isLid,
       useCollage: body.photo_layout !== "separate",
       caption: {
+        includeName: body.include_name !== false,
         includePrice: body.include_price !== false,
         includeSizes: body.include_sizes ?? body.include_stock ?? false,
         includeCode: body.include_code === true,
@@ -111,21 +118,40 @@ Deno.serve(async (req) => {
         if (!r.ok) log.error(`[CATALOG] ❌ ${target.numberName}: ${describeMedia(media, isBase64)} → ${r.kind}: ${r.detail}`);
         return r;
       },
-      buildCollage: (urls) => buildCollageBase64(urls, supabaseUrl),
+      buildCollage: async (urls) => {
+        const jpeg = await buildCollageJpeg(urls, supabaseUrl);
+        lastCollage = { key: urls.join("\n"), jpeg };
+        return encodeBase64(jpeg);
+      },
       waitTurn: (deadline) => waitCatalogTurn(supabase, target.instance, deadline),
       afterSend: async () => {
         const err = await registerCatalogSend(supabase, target.instance);
         if (err) log.warn(`[CATALOG] ritmo não registrado: ${err}`);
       },
       onProductSent: async (p, info) => {
-        if (!target.conversation) return false;
+        const collage = info.layout === "collage" && lastCollage?.key === p.images.join("\n") ? lastCollage.jpeg : null;
+        lastCollage = null;
+        if (!conv) return false;
+        let media = info.mainPhoto;
+        if (collage) {
+          const stored = await storeCollage(supabase, tenantId, conv.id, collage);
+          if (stored.path) media = stored.path;
+          else log.warn(`[CATALOG] colagem não guardada (${p.id}), histórico com a 1ª foto: ${stored.error}`);
+        }
         const err = await recordCatalogMessage(supabase, {
-          conversationId: target.conversation.id, tenantId, userId, agentName, caption: info.caption, mainPhoto: info.mainPhoto,
+          conversationId: conv.id, tenantId, userId, agentName, caption: info.caption, mainPhoto: media,
           providerMessageId: info.messageId, product: { id: p.id, source: typeof p.source === "string" ? p.source : null },
           photos: p.images.length, layout: info.layout,
         });
         if (err) { recordErrors++; log.error(`[CATALOG] histórico não gravado (${p.id}): ${err}`); }
         return !err;
+      },
+      onExtraSent: async (p, photo, messageId) => {
+        if (!conv) return;
+        const err = await recordCatalogExtra(supabase, {
+          conversationId: conv.id, tenantId, userId, agentName, photo, providerMessageId: messageId, productId: p.id,
+        });
+        if (err) log.warn(`[CATALOG] foto extra sem histórico (${p.id}): ${err}`);
       },
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       now: () => Date.now(),
@@ -141,8 +167,8 @@ Deno.serve(async (req) => {
         _reference_id: body.integration_id ?? target.whatsappIntegrationId,
       });
       if (tokenErr) log.error(`[CATALOG] tokens não descontados (${run.sent}): ${tokenErr.message}`);
-      if (target.conversation) {
-        const err = await touchConversation(supabase, target.conversation, userId);
+      if (conv) {
+        const err = await touchConversation(supabase, conv, userId);
         if (err) log.warn(`[CATALOG] conversa não atualizada: ${err}`);
       }
     }

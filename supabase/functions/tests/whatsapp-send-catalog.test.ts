@@ -174,3 +174,30 @@ Deno.test("run: contato LID não tenta variante do nono dígito", async () => {
   assertEquals(h.calls.length, 1);
   assertEquals(r.fatal?.code, "RECIPIENT_NOT_ON_WHATSAPP");
 });
+
+// ---------- 17/12/2026: o que vai na legenda e o histórico ----------
+Deno.test("caption: nome também é opcional; tudo desligado = texto vazio (foto sem legenda)", () => {
+  const p = { name: "Camiseta X", price: 99.9, sizes: ["P", "M"], sku: "C1" };
+  assertEquals(buildCaption(p, { includeName: false, includePrice: true, includeSizes: true, includeCode: false }), "💰 R$ 99,90\n📏 Tamanhos: P, M");
+  assertEquals(buildCaption(p, { includeName: false, includePrice: false, includeSizes: false, includeCode: false }), "");
+  assertEquals(buildCaption(p, { includePrice: false, includeSizes: false, includeCode: false }), "*Camiseta X*"); // padrão: com nome
+});
+Deno.test("run: legenda toda desligada manda a foto sem legenda e grava texto vazio", async () => {
+  const h = harness(() => ok);
+  const captions: string[] = [];
+  h.deps.onProductSent = (_p, info) => { captions.push(info.caption); return Promise.resolve(true); };
+  await runCatalogSend(input([prod("a", ["u1"])], { caption: { includeName: false, includePrice: false, includeSizes: false, includeCode: false } }), h.deps);
+  assertEquals(h.calls[0].caption, undefined);
+  assertEquals(captions, [""]);
+});
+Deno.test("run: fotos separadas: cada foto extra que sai vai para o histórico; colagem informa o layout", async () => {
+  const h = harness(() => ok);
+  const extras: string[] = [];
+  const layouts: string[] = [];
+  h.deps.onExtraSent = (_p, photo) => { extras.push(photo); return Promise.resolve(); };
+  h.deps.onProductSent = (_p, info) => { layouts.push(info.layout); return Promise.resolve(true); };
+  await runCatalogSend(input([prod("a", ["u1", "u2", "u3"])], { useCollage: false }), h.deps);
+  await runCatalogSend(input([prod("b", ["u4", "u5"])]), h.deps);
+  assertEquals(extras, ["u2", "u3"]);
+  assertEquals(layouts, ["separate", "collage"]);
+});

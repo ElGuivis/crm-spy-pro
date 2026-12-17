@@ -1,6 +1,7 @@
 /**
  * Legenda do produto no WhatsApp (16/12/2026): nome em negrito, preço, tamanhos em estoque e código.
  * Os tamanhos vêm do navegador já filtrados (só variações com estoque, `sizes` em toCatalogPayload) e o código é o SKU.
+ * 17/12/2026: o nome também pode sair (a pessoa escolhe o que vai); tudo desligado = foto sem legenda (texto vazio).
  */
 
 export interface CaptionProduct {
@@ -11,6 +12,8 @@ export interface CaptionProduct {
 }
 
 export interface CaptionOptions {
+  /** nome em negrito (padrão: sim) */
+  includeName?: boolean;
   includePrice: boolean;
   includeSizes: boolean;
   includeCode: boolean;
@@ -52,7 +55,8 @@ export function cleanSizes(raw: unknown): string[] {
 }
 
 export function buildCaption(p: CaptionProduct, o: CaptionOptions): string {
-  const lines = [`*${cleanProductName(p.name)}*`];
+  const lines: string[] = [];
+  if (o.includeName !== false) lines.push(`*${cleanProductName(p.name)}*`);
   const price = typeof p.price === "number" ? p.price : Number(p.price);
   if (o.includePrice && Number.isFinite(price) && price > 0) lines.push(`💰 ${formatBRL(price)}`);
   const sizes = o.includeSizes ? cleanSizes(p.sizes) : [];

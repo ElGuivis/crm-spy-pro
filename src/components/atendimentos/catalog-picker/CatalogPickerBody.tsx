@@ -45,7 +45,9 @@ export function CatalogPickerBody({ integrationId, contactPhone, conversationId,
         photos={photos}
         multiPhoto={multiPhoto}
         sending={sender.sending}
-        options={sender}
+        prefs={sender.prefs}
+        update={sender.update}
+        previewProduct={c.selectedProducts[0]}
         onClear={c.clearSelection}
         onSend={() => sender.send(c.selectedProducts)}
       />

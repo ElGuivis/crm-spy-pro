@@ -124,11 +124,15 @@ async function load(url: string, storageOrigin: string | null | undefined): Prom
 }
 
 /**
- * Baixa as fotos e devolve a colagem em JPEG (base64, pronto para o sendMedia). Lança erro se qualquer foto falhar.
+ * Baixa as fotos e devolve a colagem em JPEG. Lança erro se qualquer foto falhar.
  * `storageOrigin` = SUPABASE_URL (fotos do nosso Storage); os demais endereços seguem `isAllowedCatalogImageUrl`.
  */
-export async function buildCollageBase64(urls: string[], storageOrigin?: string | null): Promise<string> {
+export async function buildCollageJpeg(urls: string[], storageOrigin?: string | null): Promise<Uint8Array> {
   const imgs = await Promise.all(urls.map((u) => load(u, storageOrigin)));
-  const jpeg = await composeCollage(imgs).encodeJPEG(COLLAGE_JPEG_QUALITY);
-  return encodeBase64(jpeg);
+  return await composeCollage(imgs).encodeJPEG(COLLAGE_JPEG_QUALITY);
+}
+
+/** A colagem em base64, pronta para o sendMedia. */
+export async function buildCollageBase64(urls: string[], storageOrigin?: string | null): Promise<string> {
+  return encodeBase64(await buildCollageJpeg(urls, storageOrigin));
 }

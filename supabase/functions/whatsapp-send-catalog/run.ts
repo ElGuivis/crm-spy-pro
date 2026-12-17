@@ -56,6 +56,8 @@ export interface RunDeps {
   waitTurn(deadline: number): Promise<void>;
   afterSend(): Promise<void>;
   onProductSent(p: RunProduct, info: { caption: string; messageId: string | null; layout: Layout; mainPhoto: string }): Promise<boolean>;
+  /** foto extra do mesmo produto (modo "separadas") que saiu: vai para o histórico da conversa */
+  onExtraSent?(p: RunProduct, photo: string, messageId: string | null): Promise<void>;
   sleep(ms: number): Promise<void>;
   now(): number;
   log(msg: string): void;
@@ -120,7 +122,8 @@ export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<Ru
     if (deps.now() >= input.productDeadline) { finish(p, "skipped", { reason: "time_budget", retryable: true }); continue; }
     if (!p.images.length) { finish(p, "failed", { reason: "no_photo", retryable: false }); continue; }
 
-    const caption = buildCaption(p, input.caption);
+    const text = buildCaption(p, input.caption);
+    const caption = text || undefined; // tudo desligado na legenda: vai só a foto
     let layout: Layout | null = null;
     let primary: { url: string; messageId: string | null } | null = null;
     let lastKind: FailureKind | null = null;
@@ -157,14 +160,14 @@ export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<Ru
     }
 
     await deps.afterSend();
-    const recorded = await deps.onProductSent(p, { caption, messageId: primary.messageId, layout: layout ?? "single", mainPhoto: primary.url });
+    const recorded = await deps.onProductSent(p, { caption: text, messageId: primary.messageId, layout: layout ?? "single", mainPhoto: primary.url });
     finish(p, "sent", { recorded });
 
     for (const extra of rest) {
       if (fatalNow() || deps.now() >= input.extrasDeadline) break;
       await deps.sleep(EXTRA_PHOTO_GAP_MS);
       const r = await send(extra, undefined, false);
-      if (r.ok) { out.imagesSent++; await deps.afterSend(); }
+      if (r.ok) { out.imagesSent++; await deps.afterSend(); await deps.onExtraSent?.(p, extra, r.messageId); }
     }
   }
   return out;
