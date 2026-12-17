@@ -41,14 +41,15 @@ async function fetchRfmAudienceRecipients(supabase: Supabase, tenantId: string, 
   const recipients: Recipient[] = [];
   let from = 0;
   while (true) {
-    const { data, error } = await supabase.from("rfm_audience_members").select(`snapshot_id, customer_rfm_snapshots!inner (customer_name, customer_phone, customer_email, customer_data)`).eq("audience_id", audienceId).eq("tenant_id", tenantId).range(from, from + 499);
+    const { data, error } = await supabase.from("rfm_audience_members").select(`snapshot_id, customer_rfm_snapshots!inner (customer_name, customer_phone, customer_email)`).eq("audience_id", audienceId).eq("tenant_id", tenantId).order("id").range(from, from + 499);
     if (error) throw error;
     for (const row of data || []) {
       const snapshot = (row as Record<string, unknown>).customer_rfm_snapshots as Record<string, unknown>;
       if (!snapshot) continue;
-      const email = normalizeEmail(snapshot.customer_email as string || (snapshot.customer_data as Record<string, unknown>)?.email as string);
+      // customer_rfm_snapshots não tem customer_data (a consulta antiga pedia a coluna e o envio falhava)
+      const email = normalizeEmail(snapshot.customer_email as string);
       if (!email) continue;
-      recipients.push({ email, name: snapshot.customer_name as string || (snapshot.customer_data as Record<string, unknown>)?.name as string || null, phone: snapshot.customer_phone as string || (snapshot.customer_data as Record<string, unknown>)?.phone as string || null });
+      recipients.push({ email, name: snapshot.customer_name as string || null, phone: snapshot.customer_phone as string || null });
     }
     if (!data || data.length < 500) break;
     from += 500;
