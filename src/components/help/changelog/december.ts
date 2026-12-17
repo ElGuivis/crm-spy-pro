@@ -3,6 +3,18 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.12.0',
+    date: '17 Dez 2026',
+    items: [
+      { type: 'feature', text: 'Matriz RFM nova: os clientes ficam em 4 grupos (Proteger os melhores, Recuperar quem está esfriando, Garantir a 2ª compra, Reativar ou limpar) e cada grupo diz o próximo passo, o cupom indicado e quantas vezes falar com a pessoa' },
+      { type: 'feature', text: 'Os botões "Campanha no WhatsApp" e "Campanha por e-mail" criam o público na hora e abrem Disparos ou E-mail Marketing com ele já escolhido; nada é enviado sem você revisar' },
+      { type: 'improvement', text: 'A matriz considera só os últimos 24 meses e a régua de "há quanto tempo comprou" segue o ciclo de recompra da sua loja. Quem não compra há mais de 24 meses vai para a base histórica, que recebe só e-mail' },
+      { type: 'improvement', text: 'Em "Ajustar régua" dá para escolher a janela (12, 24 ou 36 meses) e as notas; "Como ler esta página" explica cada nota com os números da loja' },
+      { type: 'improvement', text: 'Mostra o que mudou nos últimos 30 dias (quem subiu porque comprou de novo e quem caiu), avisos, o que cada segmento mais compra e quanto depende de cupom' },
+      { type: 'fix', text: 'O cálculo da loja do Bling voltou a rodar todo dia, e a campanha de e-mail para um público da matriz voltou a funcionar' },
+    ],
+  },
+  {
     version: '4.11.0',
     date: '01 Dez 2026',
     items: [
