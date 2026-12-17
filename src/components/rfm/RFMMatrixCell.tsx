@@ -3,9 +3,8 @@ import type { RFMBounds, RFMGridCell } from '@/lib/rfm/types';
 import { segmentInfo, groupInfo } from '@/lib/rfm/segments';
 import { brl, brlCompact, frequencyRange, int, recencyRange } from '@/lib/rfm/format';
 import { cn } from '@/lib/utils';
+import { cellValue, type MatrixMetric } from '@/lib/rfm/profit';
 import { GROUP_STYLE } from './groupStyles';
-
-export type MatrixMetric = 'customers' | 'revenue';
 
 interface RFMMatrixCellProps {
   cell: RFMGridCell;
@@ -22,15 +21,17 @@ export const RFMMatrixCell = memo(function RFMMatrixCell({ cell, metric, max, ac
   const top = cell.segments[0];
   const group = segmentInfo(top?.name)?.group;
   const style = group ? GROUP_STYLE[group] : null;
-  const value = metric === 'customers' ? cell.customers : cell.revenue;
-  const share = max > 0 ? Math.max(4, Math.round((value / max) * 100)) : 0;
+  const value = cellValue(cell, metric);
+  // lucro negativo não tem barra (a largura não fica negativa)
+  const share = max > 0 && value > 0 ? Math.max(4, Math.round((value / max) * 100)) : 0;
   const empty = cell.customers === 0;
   const extra = cell.segments.length - 1;
 
   const where = `Última compra há ${recencyRange(bounds.recency, cell.r)}, ${frequencyRange(bounds.frequency, cell.f)}`;
   const who = empty
     ? 'nenhum cliente'
-    : `${int(cell.customers)} ${cell.customers === 1 ? 'cliente' : 'clientes'}, ${brl(cell.revenue)} na janela. ` +
+    : `${int(cell.customers)} ${cell.customers === 1 ? 'cliente' : 'clientes'}, ${brl(cell.revenue)} na janela` +
+      (cell.profit != null ? `, lucro de ${brl(cell.profit)}. ` : '. ') +
       `Segmentos: ${cell.segments.map((s) => `${s.name} (${int(s.customers)})`).join(', ')}.` +
       (group ? ` Grupo: ${groupInfo(group).title}.` : '');
 

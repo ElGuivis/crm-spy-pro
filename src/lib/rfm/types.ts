@@ -47,6 +47,8 @@ export interface RFMSegmentSummary {
   customers: number;
   /** Receita na janela. */
   revenue: number;
+  /** Lucro na janela (regra da aba Lucro real, sem custos fixos); null para quem não é dono/admin. */
+  profit?: number | null;
   avg_recency_days: number;
   avg_orders: number;
   avg_revenue: number;
@@ -61,6 +63,7 @@ export interface RFMGridCell {
   f: number; // 1..5
   customers: number;
   revenue: number;
+  profit?: number | null;
   /** Segmentos presentes na célula, do maior para o menor (o M pode dividir uma célula). */
   segments: Array<{ name: string; customers: number }>;
 }
@@ -83,6 +86,21 @@ export interface RFMAlert {
   is_read: boolean;
 }
 
+/** Lucro da base ativa (só dono/admin; para os outros `get_rfm_overview` devolve null). */
+export interface RFMProfitSummary {
+  /** false até o 1º cálculo com lucro. */
+  computed: boolean;
+  /** Soma do lucro dos pedidos da janela (receita - produtos - taxas - frete - comissão - imposto - embalagem). */
+  active: number;
+  orders_active: number;
+  /** Pedidos da janela com algum item sem custo cadastrado (o lucro deles sai maior). */
+  orders_missing_cost: number;
+  /** Há taxa de forma de pagamento cadastrada na aba Lucro real. */
+  fees_configured: boolean;
+  /** Há imposto (%) cadastrado na aba Lucro real. */
+  tax_configured: boolean;
+}
+
 /** Resposta de `get_rfm_overview(p_integration_id uuid)`. Agregados só da BASE ATIVA (compra dentro da janela). */
 export interface RFMOverview {
   integration_id: string;
@@ -103,10 +121,12 @@ export interface RFMOverview {
     avg_ticket_active: number;
     window_start: string; // AAAA-MM-DD
   };
-  groups: Array<{ key: RFMGroupKey; customers: number; revenue: number }>;
+  groups: Array<{ key: RFMGroupKey; customers: number; revenue: number; profit?: number | null }>;
   segments: RFMSegmentSummary[];
   grid: RFMGridCell[]; // 25 células, sempre todas
   movement: { days: number; up: number; down: number; transitions: RFMTransition[] };
+  /** null/ausente para quem não é dono/admin. */
+  profit?: RFMProfitSummary | null;
   alerts: RFMAlert[];
 }
 

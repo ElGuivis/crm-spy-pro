@@ -43,7 +43,8 @@ export function RFMMatrixDetail({ integrationId, cell, bounds, months, onShowCli
         <>
           <p className="mt-3 text-sm">
             <span className="font-semibold tabular-nums">{int(cell.customers)}</span> {cell.customers === 1 ? 'cliente' : 'clientes'},{' '}
-            <span className="font-semibold tabular-nums">{brl(cell.revenue)}</span> em compras na janela.
+            <span className="font-semibold tabular-nums">{brl(cell.revenue)}</span> em compras na janela
+            {cell.profit != null && <>, <span className="font-semibold tabular-nums">{brl(cell.profit)}</span> de lucro</>}.
           </p>
           <ul className="mt-2 flex flex-wrap gap-2">
             {cell.segments.map((s) => {

@@ -34,7 +34,7 @@ const Index = () => {
   const stats = useDashboardStats();
   const healthProblems = useDashboardHealth();
   const { integrations, isLoading: integrationsLoading } = useDashboardIntegrations();
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => (new URLSearchParams(window.location.search).get("tab") === "profit" ? "profit" : "overview")); // ?tab=profit vem da Matriz RFM
 
   const formatNumber = (num: number) => {
     if (num >= 1000) {

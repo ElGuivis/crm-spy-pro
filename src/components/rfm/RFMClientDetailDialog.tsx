@@ -91,6 +91,13 @@ export function RFMClientDetailDialog({ client, overview, onOpenChange }: Props)
                 <Fact label="Primeira compra" value={fmtDay(c.first_purchase_date)} />
                 <Fact label={`Pedidos (${months} meses)`} value={int(c.orders_in_window ?? 0)} hint={`${int(c.orders_count ?? 0)} desde sempre`} />
                 <Fact label={`Gasto (${months} meses)`} value={brl(c.revenue_in_window)} hint={`${brl(c.revenue_total)} desde sempre`} />
+                {c.in_window && c.profit_in_window != null ? (
+                  <Fact
+                    label={`Lucro (${months} meses)`}
+                    value={brl(c.profit_in_window)}
+                    hint={(c.orders_missing_cost ?? 0) > 0 ? `${int(c.orders_missing_cost)} pedido(s) com produto sem custo` : 'antes dos custos fixos'}
+                  />
+                ) : null}
                 <Fact label="Valor médio por pedido" value={brlCents(c.aov)} />
                 <Fact label="Pedidos com cupom" value={coupon} />
                 {c.avg_order_interval_days ? (

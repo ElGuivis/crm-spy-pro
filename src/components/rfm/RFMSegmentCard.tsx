@@ -4,6 +4,7 @@ import { Users } from 'lucide-react';
 import type { RFMSegmentSummary } from '@/lib/rfm/types';
 import type { RFMSegmentInfo } from '@/lib/rfm/segments';
 import { brl, daysAgo, dec, int, pct } from '@/lib/rfm/format';
+import { marginPct } from '@/lib/rfm/profit';
 import { RFMSegmentActions } from '@/components/rfm/actions/RFMSegmentActions';
 import { channelHintOf, GROUP_STYLE } from './groupStyles';
 import { cn } from '@/lib/utils';
@@ -54,6 +55,12 @@ export function RFMSegmentCard({ integrationId, info, summary, activeTotal, onSh
         <Stat label="Gasto médio por cliente" value={brl(summary.avg_revenue)} />
         <Stat label="Última compra, em média" value={daysAgo(summary.avg_recency_days)} />
         <Stat label="Pedidos por cliente" value={dec(summary.avg_orders)} />
+        {summary.profit != null && (
+          <>
+            <Stat label="Lucro na janela" value={brl(summary.profit)} />
+            <Stat label="Margem" value={(() => { const m = marginPct(summary.profit, summary.revenue); return m == null ? '—' : pct(m); })()} />
+          </>
+        )}
       </dl>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">

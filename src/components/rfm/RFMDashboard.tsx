@@ -9,6 +9,7 @@ import { RFMAudienceBuilder } from './RFMAudienceBuilder';
 import { RFMHeader } from './RFMHeader';
 import { RFMHowToRead } from './RFMHowToRead';
 import { RFMKpis, RFMSmallBaseNotice } from './RFMKpis';
+import { RFMProfitSplit } from './RFMProfitSplit';
 import { RFMMatrix } from './RFMMatrix';
 import { RFMSegmentList } from './RFMSegmentList';
 import { RFMMovement } from './RFMMovement';
@@ -32,7 +33,7 @@ function scrollIntoViewSoon(el: HTMLElement | null) {
 }
 
 /**
- * Página da Matriz RFM (de cima para baixo): cabeçalho, como ler, aviso de base pequena, indicadores, o que fazer agora,
+ * Página da Matriz RFM (de cima para baixo): cabeçalho, como ler, aviso de base pequena, indicadores, lucro (só admin), o que fazer agora,
  * matriz, segmentos, movimento, lista de clientes, públicos salvos e análises extras.
  */
 export function RFMDashboard({ integrationId, sourceType, integrationName }: RFMDashboardProps) {
@@ -98,6 +99,7 @@ export function RFMDashboard({ integrationId, sourceType, integrationName }: RFM
         <RFMHowToRead overview={overview} />
         <RFMSmallBaseNotice overview={overview} />
         <RFMKpis overview={overview} onShowHistoric={showHistoric} />
+        <RFMProfitSplit overview={overview} />
         <RFMNextSteps integrationId={integrationId} overview={overview} onShowGroup={showGroup} onShowHistoric={showHistoric} />
         {overview.totals.customers_active > 0 && (
           <>

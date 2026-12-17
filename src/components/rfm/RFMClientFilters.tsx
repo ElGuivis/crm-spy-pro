@@ -14,12 +14,14 @@ interface RFMClientFiltersProps {
   onChange: (next: RFMClientFilter) => void;
   bounds: { recency: RFMBounds; frequency: RFMBounds } | null;
   months: number;
+  /** Mostra a ordem "Mais lucro na janela" (só dono/admin veem o lucro). */
+  showProfit: boolean;
 }
 
 const ALL = 'all';
 
 /** Filtros da lista (base, grupo, segmento, quadrado da matriz, busca e ordem). A busca espera a pessoa parar de digitar. */
-export function RFMClientFilters({ filter, onChange, bounds, months }: RFMClientFiltersProps) {
+export function RFMClientFilters({ filter, onChange, bounds, months, showProfit }: RFMClientFiltersProps) {
   const [text, setText] = useState(filter.search);
   const sent = useRef(filter.search);
 
@@ -40,6 +42,8 @@ export function RFMClientFilters({ filter, onChange, bounds, months }: RFMClient
   }, [text, filter, onChange]);
 
   const historic = filter.base === 'historica';
+  const sorts = (Object.keys(SORT_LABEL) as RFMClientSort[]).filter((k) => showProfit || k !== 'profit');
+  const sortValue = sorts.includes(filter.sort) ? filter.sort : EMPTY_CLIENT_FILTER.sort;
   const segments = RFM_SEGMENTS.filter((s) => !filter.group || s.group === filter.group);
   const dirty = filter.group || filter.segment || filter.cell || filter.search || filter.base !== 'ativa';
 
@@ -105,10 +109,10 @@ export function RFMClientFilters({ filter, onChange, bounds, months }: RFMClient
         </div>
         <div className="space-y-1">
           <Label htmlFor="rfm-f-sort" className="text-xs text-muted-foreground">Ordem</Label>
-          <Select value={filter.sort} onValueChange={(v) => onChange({ ...filter, sort: v as RFMClientSort })}>
+          <Select value={sortValue} onValueChange={(v) => onChange({ ...filter, sort: v as RFMClientSort })}>
             <SelectTrigger id="rfm-f-sort"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {(Object.keys(SORT_LABEL) as RFMClientSort[]).map((k) => <SelectItem key={k} value={k}>{SORT_LABEL[k]}</SelectItem>)}
+              {sorts.map((k) => <SelectItem key={k} value={k}>{SORT_LABEL[k]}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>

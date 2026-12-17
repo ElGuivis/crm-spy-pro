@@ -5,6 +5,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import type { RFMOverview } from '@/lib/rfm/types';
 import { int } from '@/lib/rfm/format';
+import { profitOf } from '@/lib/rfm/profit';
 import { CLIENT_PAGE_SIZE, useRFMClients, type RFMClientFilter, type RFMClientRow as Row } from '@/hooks/useRFMClients';
 import { RFMClientFilters } from './RFMClientFilters';
 import { CLIENT_GRID, RFMClientRow } from './RFMClientRow';
@@ -42,7 +43,7 @@ export function RFMClientList({ integrationId, overview, filter, page, onFilterC
         <CardDescription>Toque num cliente para ver por que ele está no segmento e o que fazer.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <RFMClientFilters filter={filter} onChange={onFilterChange} bounds={bounds} months={overview.settings.window_months} />
+        <RFMClientFilters filter={filter} onChange={onFilterChange} bounds={bounds} months={overview.settings.window_months} showProfit={profitOf(overview) !== null} />
 
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {isLoading ? 'Carregando…' : total === 0 ? 'Nenhum cliente com esses filtros.' : `Mostrando ${int(from)}–${int(to)} de ${int(total)} clientes`}

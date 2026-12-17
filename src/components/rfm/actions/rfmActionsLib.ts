@@ -115,9 +115,10 @@ export function leadSegment(overview: RFMOverview, key: RFMGroupKey): RFMSegment
     .sort((a, b) => b.revenue - a.revenue || b.customers - a.customers)[0];
 }
 
-export function groupTotals(overview: RFMOverview, key: RFMGroupKey): { customers: number; revenue: number } {
+/** Clientes, receita e lucro do grupo (lucro null = quem vê não é admin ou ainda não calculado). */
+export function groupTotals(overview: RFMOverview, key: RFMGroupKey): { customers: number; revenue: number; profit: number | null } {
   const g = overview.groups.find((x) => x.key === key);
-  return { customers: g?.customers ?? 0, revenue: g?.revenue ?? 0 };
+  return { customers: g?.customers ?? 0, revenue: g?.revenue ?? 0, profit: g?.profit ?? null };
 }
 
 /**

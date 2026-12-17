@@ -4,7 +4,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { RFMGridCell, RFMOverview } from '@/lib/rfm/types';
 import { RFM_GROUPS } from '@/lib/rfm/segments';
 import { frequencyShort, recencyShort, windowText } from '@/lib/rfm/format';
-import { RFMMatrixCell, type MatrixMetric } from './RFMMatrixCell';
+import { cellValue, profitOf, type MatrixMetric } from '@/lib/rfm/profit';
+import { RFMMatrixCell } from './RFMMatrixCell';
 import { RFMMatrixDetail } from './RFMMatrixDetail';
 import { GROUP_STYLE } from './groupStyles';
 
@@ -21,7 +22,9 @@ const R_COLS = [1, 2, 3, 4, 5] as const;
 
 /** Matriz 5×5: recência (colunas, mais recente à direita) × pedidos (linhas, mais pedidos em cima). */
 export function RFMMatrix({ integrationId, overview, activeCell, onSelectCell, onShowCellClients }: RFMMatrixProps) {
-  const [metric, setMetric] = useState<MatrixMetric>('customers');
+  const [chosen, setMetric] = useState<MatrixMetric>('customers');
+  const hasProfit = profitOf(overview) !== null;
+  const metric: MatrixMetric = chosen === 'profit' && !hasProfit ? 'customers' : chosen;
   const bounds = overview.effective?.bounds;
 
   const byKey = useMemo(() => {
@@ -31,7 +34,7 @@ export function RFMMatrix({ integrationId, overview, activeCell, onSelectCell, o
   }, [overview.grid]);
 
   const max = useMemo(
-    () => overview.grid.reduce((acc, c) => Math.max(acc, metric === 'customers' ? c.customers : c.revenue), 0),
+    () => overview.grid.reduce((acc, c) => Math.max(acc, cellValue(c, metric)), 0),
     [overview.grid, metric],
   );
 
@@ -65,6 +68,7 @@ export function RFMMatrix({ integrationId, overview, activeCell, onSelectCell, o
         >
           <ToggleGroupItem value="customers">Clientes</ToggleGroupItem>
           <ToggleGroupItem value="revenue">Receita</ToggleGroupItem>
+          {hasProfit && <ToggleGroupItem value="profit">Lucro</ToggleGroupItem>}
         </ToggleGroup>
       </CardHeader>
       <CardContent className="space-y-4">

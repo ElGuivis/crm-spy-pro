@@ -4,12 +4,15 @@ import { brtDate, brtDateAfter } from '@/lib/brt';
 import type { RFMGroupKey } from '@/lib/rfm/types';
 import { rfmKeys } from './useRFMOverview';
 
-/** Colunas que a lista e o detalhe do cliente usam (nada além disso vem do servidor). */
+/**
+ * Colunas que a lista e o detalhe do cliente usam (nada além disso vem do servidor). Vêm da view `customer_rfm_clients`
+ * (snapshot + lucro); o lucro só chega para dono/admin (RLS de `customer_rfm_profit`), para os demais vem null.
+ */
 const CLIENT_COLUMNS =
   'id, customer_id, customer_name, customer_email, customer_phone, customer_doc, last_order_date, first_purchase_date, ' +
   'recency_days, orders_count, revenue_total, aov, avg_order_interval_days, orders_in_window, revenue_in_window, ' +
   'coupon_orders_in_window, r_score, f_score, m_score, segment_name, priority_group, in_window, ' +
-  'predicted_next_purchase_date, purchase_probability_30d';
+  'predicted_next_purchase_date, purchase_probability_30d, profit_in_window, orders_missing_cost';
 
 export interface RFMClientRow {
   id: string;
@@ -36,10 +39,13 @@ export interface RFMClientRow {
   in_window: boolean;
   predicted_next_purchase_date: string | null;
   purchase_probability_30d: number | null;
+  /** Lucro dos pedidos da janela (regra da aba Lucro real); null = sem permissão ou ainda não calculado. */
+  profit_in_window: number | null;
+  orders_missing_cost: number | null;
 }
 
 export type RFMClientBase = 'ativa' | 'historica' | 'todas';
-export type RFMClientSort = 'revenue_window' | 'revenue_total' | 'recent' | 'oldest' | 'orders';
+export type RFMClientSort = 'revenue_window' | 'revenue_total' | 'recent' | 'oldest' | 'orders' | 'profit';
 
 export interface RFMClientFilter {
   base: RFMClientBase;
@@ -60,6 +66,7 @@ export const SORT_LABEL: Record<RFMClientSort, string> = {
   recent: 'Compra mais recente',
   oldest: 'Mais tempo sem comprar',
   orders: 'Mais pedidos na janela',
+  profit: 'Mais lucro na janela',
 };
 
 const SORT_COLUMN: Record<RFMClientSort, { column: string; ascending: boolean }> = {
@@ -68,6 +75,7 @@ const SORT_COLUMN: Record<RFMClientSort, { column: string; ascending: boolean }>
   recent: { column: 'recency_days', ascending: true },
   oldest: { column: 'recency_days', ascending: false },
   orders: { column: 'orders_in_window', ascending: false },
+  profit: { column: 'profit_in_window', ascending: false },
 };
 
 export const CLIENT_PAGE_SIZE = 25;
@@ -90,7 +98,7 @@ export function useRFMClients(integrationId: string, filter: RFMClientFilter, pa
     placeholderData: keepPreviousData,
     queryFn: async () => {
       let q = supabase
-        .from('customer_rfm_snapshots')
+        .from('customer_rfm_clients')
         .select(CLIENT_COLUMNS, { count: 'exact' })
         .eq('integration_id', integrationId);
       if (filter.base === 'ativa') q = q.eq('in_window', true);
@@ -122,7 +130,7 @@ export function useRFMUpcoming(integrationId: string, enabled: boolean) {
     enabled: !!integrationId && enabled,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('customer_rfm_snapshots')
+        .from('customer_rfm_clients')
         .select(CLIENT_COLUMNS)
         .eq('integration_id', integrationId)
         .eq('in_window', true)

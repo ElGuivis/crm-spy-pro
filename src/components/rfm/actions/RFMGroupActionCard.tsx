@@ -12,6 +12,8 @@ import {
 } from './rfmActionsLib';
 import { GROUP_ACCENT, GROUP_EMPTY_TEXT, money, people } from './rfmActionsStyle';
 import { useAudienceAction, type AudienceTarget } from './useAudienceAction';
+import { pct } from '@/lib/rfm/format';
+import { marginPct } from '@/lib/rfm/profit';
 
 interface Props {
   integrationId: string;
@@ -30,7 +32,7 @@ export function RFMGroupActionCard({ integrationId, overview, groupKey, urgent, 
   const titleId = useId();
   const info = groupInfo(groupKey);
   const accent = GROUP_ACCENT[groupKey];
-  const { customers, revenue } = groupTotals(overview, groupKey);
+  const { customers, revenue, profit } = groupTotals(overview, groupKey);
   const { run, isPending } = useAudienceAction(integrationId);
   const [busy, setBusy] = useState<AudienceTarget | null>(null);
 
@@ -85,6 +87,7 @@ export function RFMGroupActionCard({ integrationId, overview, groupKey, urgent, 
 
       <p className="text-xs text-muted-foreground">
         {money(revenue)} em compras nos últimos {months} meses
+        {profit != null && revenue > 0 && <> · lucro de {money(profit)} ({pct(marginPct(profit, revenue))})</>}
       </p>
 
       <ul className="flex flex-wrap gap-1.5" aria-label={`Divisão de ${info.title} por segmento`}>
