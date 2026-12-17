@@ -105,10 +105,10 @@ export function RFMProfitSplit({ overview }: { overview: RFMOverview }) {
                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 {groupInfo(r.key).title}
               </span>
-              <span className="tabular-nums"><span className="text-xs text-muted-foreground">Clientes </span>{int(r.customers)} ({pct(r.customerShare)})</span>
-              <span className="tabular-nums"><span className="text-xs text-muted-foreground">Lucro </span>{brl(r.profit)} ({pct(r.profitShare)})</span>
-              <span className="tabular-nums"><span className="text-xs text-muted-foreground">Margem </span>{m == null ? '—' : pct(m)}</span>
-              <span className="tabular-nums"><span className="text-xs text-muted-foreground">Por cliente </span>{r.customers ? brl(r.profit / r.customers) : '—'}</span>
+              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Clientes </span>{int(r.customers)} ({pct(r.customerShare)})</span>
+              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Lucro </span>{brl(r.profit)} ({pct(r.profitShare)})</span>
+              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Margem </span>{m == null ? '—' : pct(m)}</span>
+              <span className="tabular-nums"><span className="block text-xs text-muted-foreground sm:inline">Por cliente </span>{r.customers ? brl(r.profit / r.customers) : '—'}</span>
             </li>
           );
         })}

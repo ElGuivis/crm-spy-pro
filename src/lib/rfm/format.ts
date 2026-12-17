@@ -20,8 +20,9 @@ const num = (v: number | null | undefined): number => (typeof v === 'number' && 
 export const brl = (v: number | null | undefined): string => brl0.format(num(v));
 /** R$ com centavos (ticket, gasto de um cliente). */
 export const brlCents = (v: number | null | undefined): string => brl2.format(num(v));
-/** R$ curto para espaços pequenos ("R$ 12,3 mil"). */
-export const brlCompact = (v: number | null | undefined): string => brlShort.format(num(v));
+/** R$ curto para espaços pequenos ("R$ 12,3 mil"); abaixo de mil sai inteiro ("R$ 438", não "R$ 437,7"). */
+export const brlCompact = (v: number | null | undefined): string =>
+  Math.abs(num(v)) < 1000 ? brl0.format(num(v)) : brlShort.format(num(v));
 /** Inteiro com ponto de milhar. */
 export const int = (v: number | null | undefined): string => int0.format(num(v));
 /** Número com até 1 casa ("1,4"). */
