@@ -16,10 +16,6 @@ interface Preview {
 
 const fmt = (n: number) => n.toLocaleString("pt-BR");
 
-function periodLabel(m: number): string {
-  if (m % 12 === 0) return m === 12 ? "12 meses (1 ano)" : `${m} meses (${m / 12} anos)`;
-  return `${m} meses`;
-}
 
 function perMonth(perYear: number): string {
   const m = perYear / 12;
@@ -80,8 +76,7 @@ export function BirthdayBuyersRule({ integrationId, value, onChange }: Props) {
               const n = preview?.months?.[String(m)];
               return (
                 <SelectItem key={m} value={String(m)}>
-                  Comprou nos últimos {periodLabel(m)}
-                  {n != null ? ` · ${fmt(n)} por ano` : ""}
+                  Últimos {m} meses{n != null ? ` · ${fmt(n)} por ano` : ""}
                 </SelectItem>
               );
             })}
