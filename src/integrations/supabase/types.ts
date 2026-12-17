@@ -3579,6 +3579,7 @@ export type Database = {
           avg_order_interval_days: number | null
           churn_probability: number | null
           churn_risk: string | null
+          coupon_orders_in_window: number | null
           created_at: string
           customer_doc: string | null
           customer_email: string | null
@@ -3590,18 +3591,22 @@ export type Database = {
           id: string
           ideal_offer_window_end: number | null
           ideal_offer_window_start: number | null
+          in_window: boolean
           integration_id: string
           last_order_date: string | null
           ltv_predicted_12m: number | null
           m_score: number | null
           orders_count: number | null
+          orders_in_window: number | null
           predicted_next_purchase_date: string | null
+          priority_group: string | null
           purchase_probability_15d: number | null
           purchase_probability_30d: number | null
           purchase_probability_7d: number | null
           r_score: number | null
           recency_days: number | null
           reference_date: string
+          revenue_in_window: number | null
           revenue_total: number | null
           rfm_score: string | null
           segment_action: string | null
@@ -3615,6 +3620,7 @@ export type Database = {
           avg_order_interval_days?: number | null
           churn_probability?: number | null
           churn_risk?: string | null
+          coupon_orders_in_window?: number | null
           created_at?: string
           customer_doc?: string | null
           customer_email?: string | null
@@ -3626,18 +3632,22 @@ export type Database = {
           id?: string
           ideal_offer_window_end?: number | null
           ideal_offer_window_start?: number | null
+          in_window?: boolean
           integration_id: string
           last_order_date?: string | null
           ltv_predicted_12m?: number | null
           m_score?: number | null
           orders_count?: number | null
+          orders_in_window?: number | null
           predicted_next_purchase_date?: string | null
+          priority_group?: string | null
           purchase_probability_15d?: number | null
           purchase_probability_30d?: number | null
           purchase_probability_7d?: number | null
           r_score?: number | null
           recency_days?: number | null
           reference_date?: string
+          revenue_in_window?: number | null
           revenue_total?: number | null
           rfm_score?: string | null
           segment_action?: string | null
@@ -3651,6 +3661,7 @@ export type Database = {
           avg_order_interval_days?: number | null
           churn_probability?: number | null
           churn_risk?: string | null
+          coupon_orders_in_window?: number | null
           created_at?: string
           customer_doc?: string | null
           customer_email?: string | null
@@ -3662,18 +3673,22 @@ export type Database = {
           id?: string
           ideal_offer_window_end?: number | null
           ideal_offer_window_start?: number | null
+          in_window?: boolean
           integration_id?: string
           last_order_date?: string | null
           ltv_predicted_12m?: number | null
           m_score?: number | null
           orders_count?: number | null
+          orders_in_window?: number | null
           predicted_next_purchase_date?: string | null
+          priority_group?: string | null
           purchase_probability_15d?: number | null
           purchase_probability_30d?: number | null
           purchase_probability_7d?: number | null
           r_score?: number | null
           recency_days?: number | null
           reference_date?: string
+          revenue_in_window?: number | null
           revenue_total?: number | null
           rfm_score?: string | null
           segment_action?: string | null
@@ -13516,6 +13531,7 @@ export type Database = {
         Row: {
           changed_on: string
           customer_id: string
+          direction: string | null
           from_segment: string
           id: number
           integration_id: string
@@ -13526,6 +13542,7 @@ export type Database = {
         Insert: {
           changed_on: string
           customer_id: string
+          direction?: string | null
           from_segment: string
           id?: never
           integration_id: string
@@ -13536,6 +13553,7 @@ export type Database = {
         Update: {
           changed_on?: string
           customer_id?: string
+          direction?: string | null
           from_segment?: string
           id?: never
           integration_id?: string
@@ -13553,6 +13571,66 @@ export type Database = {
           },
           {
             foreignKeyName: "rfm_segment_changes_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rfm_settings: {
+        Row: {
+          effective: Json | null
+          frequency_custom: number[] | null
+          integration_id: string
+          monetary_custom: number[] | null
+          monetary_mode: string
+          recency_custom: number[] | null
+          recency_mode: string
+          rules_version: number
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+          window_months: number
+        }
+        Insert: {
+          effective?: Json | null
+          frequency_custom?: number[] | null
+          integration_id: string
+          monetary_custom?: number[] | null
+          monetary_mode?: string
+          recency_custom?: number[] | null
+          recency_mode?: string
+          rules_version?: number
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+          window_months?: number
+        }
+        Update: {
+          effective?: Json | null
+          frequency_custom?: number[] | null
+          integration_id?: string
+          monetary_custom?: number[] | null
+          monetary_mode?: string
+          recency_custom?: number[] | null
+          recency_mode?: string
+          rules_version?: number
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          window_months?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rfm_settings_integration_id_fkey"
+            columns: ["integration_id"]
+            isOneToOne: true
+            referencedRelation: "integrations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rfm_settings_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
@@ -15182,6 +15260,7 @@ export type Database = {
           to_segment: string
         }[]
       }
+      get_rfm_overview: { Args: { p_integration_id: string }; Returns: Json }
       get_sales_analytics: { Args: { _tenant_id: string }; Returns: Json }
       get_sales_origin: {
         Args: { _days?: number; _tenant_id: string }
@@ -15419,6 +15498,44 @@ export type Database = {
         Returns: number
       }
       retry_dead_letter: { Args: { p_id: string }; Returns: boolean }
+      rfm_category_metrics: {
+        Args: { p_integration_id: string; p_window_start: string }
+        Returns: Json
+      }
+      rfm_customer_metrics: {
+        Args: {
+          p_after?: string
+          p_integration_id: string
+          p_limit?: number
+          p_window_start: string
+        }
+        Returns: {
+          avg_interval_days: number
+          coupon_orders_window: number
+          customer_doc: string
+          customer_email: string
+          customer_id: string
+          customer_name: string
+          customer_phone: string
+          first_order_at: string
+          last_order_at: string
+          orders_all: number
+          orders_window: number
+          revenue_all: number
+          revenue_window: number
+          second_order_at: string
+          stddev_interval_days: number
+        }[]
+      }
+      rfm_is_generic_customer: {
+        Args: {
+          p_doc: string
+          p_email: string
+          p_name: string
+          p_phone: string
+        }
+        Returns: boolean
+      }
       rfm_refresh_audience: {
         Args: { p_audience_id: string }
         Returns: {
@@ -15458,6 +15575,18 @@ export type Database = {
           _user_agent?: string
         }
         Returns: Json
+      }
+      save_rfm_settings: {
+        Args: {
+          p_frequency_custom: number[]
+          p_integration_id: string
+          p_monetary_custom: number[]
+          p_monetary_mode: string
+          p_recency_custom: number[]
+          p_recency_mode: string
+          p_window_months: number
+        }
+        Returns: undefined
       }
       schedule_bulk_campaigns: { Args: never; Returns: Json }
       schedule_email_campaigns: { Args: never; Returns: Json }
