@@ -132,17 +132,19 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
+    if (disabled || !conversationId) return;
     const file = e.dataTransfer.files?.[0]; // um arquivo por vez
     if (file) pickFile(file);
-  }, [pickFile]);
+  }, [pickFile, disabled, conversationId]);
 
   // Ctrl+V de uma foto (print, imagem copiada) vira anexo
+  // (texto copiado de planilha/Word vem com uma imagem junto: aí vale o texto, que é o que a pessoa quis colar)
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const file = e.clipboardData.files?.[0];
-    if (!file) return;
+    if (!file || disabled || !conversationId || e.clipboardData.getData('text/plain').trim()) return;
     e.preventDefault();
     pickFile(file);
-  }, [pickFile]);
+  }, [pickFile, disabled, conversationId]);
 
   const showMetaTemplates = channelProvider === 'meta' && channelWabaId;
 

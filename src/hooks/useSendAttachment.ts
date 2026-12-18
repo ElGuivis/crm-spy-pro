@@ -24,6 +24,29 @@ async function invokeError(error: unknown): Promise<string> {
 }
 
 /**
+ * Mesma tentativa = mesmo arquivo no Storage e mesmo client_message_id. Se a resposta do envio se perder e o
+ * atendente apertar enviar de novo, o send-message reconhece o id e não cria (nem cobra) outra mensagem.
+ */
+interface Attempt { conversationId: string; ready: File; path: string; mime: string; clientMessageId: string; uploaded: boolean }
+const attempts = new WeakMap<File, Attempt>();
+
+async function prepare(tenantId: string, conversationId: string, file: File): Promise<Attempt> {
+  const known = attempts.get(file);
+  if (known && known.conversationId === conversationId) return known;
+  const ready = await shrinkImage(file);
+  if (ready.size === 0) throw new Error('O arquivo está vazio.');
+  if (ready.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error(`Arquivo de ${formatBytes(ready.size)}: o limite é 16 MB. Para vídeo, grave um mais curto.`);
+  }
+  const attempt: Attempt = {
+    conversationId, ready, mime: fileMime(ready), clientMessageId: crypto.randomUUID(), uploaded: false,
+    path: `${tenantId}/${conversationId}/out/${crypto.randomUUID()}.${storageExt(ready)}`,
+  };
+  attempts.set(file, attempt);
+  return attempt;
+}
+
+/**
  * Envia um anexo na conversa: sobe o arquivo no bucket privado chat-media (pasta <loja>/<conversa>/out/) e chama
  * o send-message, que enfileira o envio pelo WhatsApp (1 token, como uma mensagem de texto).
  */
@@ -34,21 +57,21 @@ export function useSendAttachment() {
   return useMutation({
     mutationFn: async ({ conversationId, file, caption }: SendAttachmentVars) => {
       if (!tenantId || !user) throw new Error('Sessão expirada. Entre de novo.');
-      const ready = await shrinkImage(file);
-      if (ready.size > MAX_ATTACHMENT_BYTES) {
-        throw new Error(`Arquivo de ${formatBytes(ready.size)}: o limite é 16 MB. Para vídeo, grave um mais curto.`);
+      const attempt = await prepare(tenantId, conversationId, file);
+      const { ready, mime, path } = attempt;
+      if (!attempt.uploaded) {
+        const up = await supabase.storage.from('chat-media').upload(path, ready, { contentType: mime, upsert: false });
+        // "já existe" = a 1ª tentativa subiu e só a resposta se perdeu
+        if (up.error && !/exists|duplicate/i.test(up.error.message)) throw new Error(`Não foi possível subir o arquivo: ${up.error.message}`);
+        attempt.uploaded = true;
       }
-      const mime = fileMime(ready);
-      const path = `${tenantId}/${conversationId}/out/${crypto.randomUUID()}.${storageExt(ready)}`;
-      const up = await supabase.storage.from('chat-media').upload(path, ready, { contentType: mime, upsert: false });
-      if (up.error) throw new Error(`Não foi possível subir o arquivo: ${up.error.message}`);
 
       const { data, error } = await supabase.functions.invoke('send-message', {
         body: {
           conversation_id: conversationId,
           content: caption,
           direction: 'outbound',
-          client_message_id: crypto.randomUUID(),
+          client_message_id: attempt.clientMessageId,
           sender_id: user.id,
           sender_name: user.user_metadata?.full_name || user.email || 'Atendente',
           attachment: { path, mime, name: ready.name, size: ready.size },

@@ -24,6 +24,8 @@ type OutboundItem = {
 /** Resposta do provedor: Evolution devolve key.id; Meta devolve messages[0].id. */
 type SendResult = Record<string, unknown> & { key?: { id?: string }; messageId?: string; messages?: { id?: string }[] };
 const FUNCTION_NAME = "process-outbound-queue";
+/** Não começa item novo depois disto (a chamada tem ~150 s e uma mídia pode levar 90 s). */
+const TIME_BUDGET_MS = 55_000;
 
 function formatPhoneNumber(phone: string): string {
   let cleaned = phone.replace(/\D/g, '');
@@ -81,7 +83,17 @@ serve(async (req) => {
     let failed = 0;
     let dead = 0;
 
-    for (const item of items as unknown as OutboundItem[]) {
+    const queue = items as unknown as OutboundItem[];
+    for (const [index, item] of queue.entries()) {
+      // mídia leva até 90 s cada: perto do limite da chamada, devolve o resto à fila em vez de morrer no meio
+      // (item preso em 'processing' só volta depois de 10 min e pode sair repetido)
+      if (elapsed() > TIME_BUDGET_MS) {
+        const rest = queue.slice(index).map((q) => q.id);
+        await supabase.from('outbound_queue').update({ status: 'pending', locked_at: null })
+          .in('id', rest).eq('status', 'processing');
+        log.warn(`Tempo da chamada acabando: ${rest.length} itens voltaram para a fila`);
+        break;
+      }
       try {
         const channel = item.channel;
         if (!channel) throw new Error('Channel not found');
