@@ -3,6 +3,17 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.19.0',
+    date: '18 Dez 2026',
+    items: [
+      { type: 'improvement', text: 'Anexo na conversa: uma barra mostra o arquivo subindo, com o botão Cancelar. Em número da API oficial do WhatsApp, foto, vídeo ou áudio num formato que ela não aceita vai como documento, e a prévia avisa antes' },
+      { type: 'improvement', text: 'Catálogo WhatsApp: cada produto é cobrado logo que sai. Se a conexão cair no meio, o envio não repete sozinho; a tela pede para conferir a conversa antes de usar "Reenviar", para o cliente não receber em dobro' },
+      { type: 'improvement', text: 'Catálogo WhatsApp: dois envios no mesmo número ao mesmo tempo entram em fila, em vez de saírem juntos. Fotos extras que não saíram aparecem no aviso do fim' },
+      { type: 'improvement', text: 'Matriz RFM: só o dono e os administradores recalculam; os demais veem o último cálculo, que se atualiza sozinho de madrugada. A segunda compra passa a contar quando é feita em outro dia' },
+      { type: 'fix', text: 'Matriz RFM: dois cliques seguidos em "Agir" não criam mais o mesmo público duas vezes' },
+    ],
+  },
+  {
     version: '4.18.0',
     date: '17 Dez 2026',
     items: [
