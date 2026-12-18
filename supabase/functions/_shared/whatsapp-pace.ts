@@ -5,7 +5,8 @@
 //   reminder      = carrinho, lembrete de pedido não pago, lembrete de cashback: ~90 s, conta no limite do dia (25);
 //   promo         = aniversário, reativação: ~90 s, conta no limite do dia (25) e no de promoções (8).
 // Número que volta de uma queda de 1 h+ fica 72 h em RECUPERAÇÃO: só transactional, a cada ~3 min.
-// Sem a vez (ritmo, limite do dia ou recuperação) = espera a próxima rodada: não é falha.
+// Sem a vez (ritmo, limite do dia ou recuperação) = espera a próxima rodada: não é falha. A vez pega e não usada (nada saiu)
+// volta com releaseWhatsAppSlot; whatsAppSlotBlock diz se a espera é de minutos (ritmo) ou de horas (limite do dia, recuperação).
 // Por quê: o WhatsApp derrubou o aparelho da UseChronic em 15/12 e 17/12 (device_removed + 24 h de restrição) com
 // ~300 mensagens/semana para quem nunca escreveu à loja (aniversário: 1,5% de resposta).
 // Conversa/atendimento, botão de teste e disparo em massa (ritmo próprio) não passam por aqui.
@@ -27,6 +28,30 @@ export async function claimWhatsAppSlot(supabase: RpcClient, instance: string | 
     return false;
   }
   return data === true;
+}
+
+/** Devolve a vez reservada que não virou mensagem (reserva repetida, cupom recusado, número sem WhatsApp): não gasta o limite do dia. */
+export async function releaseWhatsAppSlot(supabase: RpcClient, instance: string | null | undefined, kind: WaSendKind): Promise<void> {
+  if (!instance) return;
+  const { error } = await supabase.rpc("release_whatsapp_send_slot", { p_instance: instance, p_kind: kind });
+  if (error) console.error(`[WA-PACE] devolver a vez de ${instance}: ${error.message}`);
+}
+
+/** Por que a vez foi negada: ritmo (volta em minutos), limite do dia (só amanhã às 8h) ou recuperação de 72 h. */
+export interface SlotBlock { reason: "pace" | "cap" | "recovery"; until: string | null }
+
+export async function whatsAppSlotBlock(supabase: RpcClient, instance: string, kind: WaSendKind): Promise<SlotBlock> {
+  const { data, error } = await supabase.rpc("whatsapp_slot_block", { p_instance: instance, p_kind: kind });
+  const row = data as { reason?: string; until?: string } | null;
+  if (error || !row || (row.reason !== "cap" && row.reason !== "recovery")) return { reason: "pace", until: row?.until ?? null };
+  return { reason: row.reason, until: row.until ?? null };
+}
+
+/** Texto do motivo da espera (fila e histórico). */
+export function slotBlockNote(block: SlotBlock): string {
+  if (block.reason === "cap") return "Limite do dia de lembretes/promoções neste número: sai amanhã a partir das 8h";
+  if (block.reason === "recovery") return "Número em recuperação depois de uma queda: só avisos de pedido até lá";
+  return PACED_NOTE;
 }
 
 /** Tipo de uma mensagem da fila (message_queue) pelo reference_type e metadata.kind. Desconhecido = promo (o mais contido). */

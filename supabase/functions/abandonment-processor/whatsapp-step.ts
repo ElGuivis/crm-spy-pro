@@ -21,7 +21,8 @@ export function formatPhone(phone: string): string | null {
 /** Instância Evolution do fluxo (null se desconectada) — uma busca por rodada e fluxo. */
 export async function loadWhatsAppInstance(ctx: Ctx, integrationId: string): Promise<string | null> {
   const { data } = await ctx.supabase.from("integrations").select("metadata, status").eq("id", integrationId).maybeSingle();
-  const name = (data?.metadata as Record<string, string> | null)?.instanceName;
+  const meta = data?.metadata as Record<string, string> | null;
+  const name = meta?.instanceName ?? meta?.instance_name; // as outras automações aceitam os dois nomes
   return data?.status === "connected" && name ? name : null;
 }
 

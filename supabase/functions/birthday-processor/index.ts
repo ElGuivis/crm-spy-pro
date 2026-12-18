@@ -11,7 +11,7 @@ import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { brtParts, brtDateAfter, brtDayStartIso, birthMonthDay, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
-import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
+import { claimWhatsAppSlot, releaseWhatsAppSlot, slotBlockNote, whatsAppSlotBlock, type SlotBlock } from "../_shared/whatsapp-pace.ts";
 import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
 import { buildBirthdaySpec, birthdayVars, fillBirthday } from "../_shared/birthday-coupon.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
@@ -282,6 +282,7 @@ Deno.serve(async (req) => {
         log.info(`[BIRTHDAY] ${pending.length} pendente(s); cota desta execução: ${quota}`);
         if (quota === 0) continue; // ainda não é a hora do próximo envio
         let attempted = 0;
+        let waWait: SlotBlock | null = null; // a vez do número foi negada nesta rodada (ritmo, limite do dia ou recuperação)
 
         for (const customer of birthdayCustomers) {
           if (attempted >= quota || Date.now() - runStartedAt > RUN_BUDGET_MS) break;
@@ -304,7 +305,11 @@ Deno.serve(async (req) => {
           }
 
           let execId: string | null = null;
-          const waPhone = customer.waAllowed === false ? null : customer.phone; // fora da régua: nada pelo WhatsApp
+          let waPhone = customer.waAllowed === false ? null : customer.phone; // fora da régua: nada pelo WhatsApp
+          let waSlot = false; // a vez do número foi pega e ainda não virou mensagem: devolve se parar antes de enviar
+          const giveBackSlot = async () => {
+            if (waSlot && whatsappConfig) { waSlot = false; await releaseWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo'); }
+          };
           try {
             // regra única de contato, por canal: e-mail suprimido ou telefone bloqueado não recebem; sem canal liberado, nem gera cupom
             const dEmail = customer.email && config.email_enabled && config.email_integration_id ? await canContact(supabase, tenantId, { email: customer.email }, 'birthday') : null;
@@ -316,10 +321,18 @@ Deno.serve(async (req) => {
               continue;
             }
 
-            // ritmo por número (todas as automações somadas): sem a vez, para esta rodada antes de reservar (volta em 10 min)
-            if (whatsappConfig && waPhone && !waBlocked && !(await claimWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo'))) {
-              log.info(`[BIRTHDAY] ${PACED_NOTE}: próxima rodada`);
-              break;
+            const emailUsable = !!(config.email_enabled && config.email_integration_id && customer.email && !emailBlocked);
+            // ritmo por número (todas as automações somadas). Sem a vez: só o ritmo (minutos) = este cliente espera a próxima rodada
+            // e os que só recebem e-mail seguem; limite do dia ou recuperação de 72 h (horas) = vai só o e-mail, se houver.
+            // Antes parava a configuração inteira, e na recuperação ninguém recebia nada por 3 dias (auditoria de 18/12/2026).
+            if (whatsappConfig && waPhone && !waBlocked) {
+              if (!waWait && await claimWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo')) waSlot = true;
+              else {
+                waWait ??= await whatsAppSlotBlock(supabase, whatsappConfig.instanceName, 'promo');
+                if (waWait.reason === 'pace' || !emailUsable) { log.info(`[BIRTHDAY] ${customer.name}: ${slotBlockNote(waWait)}`); continue; }
+                log.info(`[BIRTHDAY] ${customer.name}: ${slotBlockNote(waWait)}; vai só o e-mail`);
+                waPhone = null;
+              }
             }
 
             // Reserva ANTES de gerar cupom e enviar: o índice único (loja, dia, pessoa) garante no máximo uma mensagem por dia,
@@ -329,18 +342,18 @@ Deno.serve(async (req) => {
               customer_source: customer.source, action_type: 'birthday_message', status: 'pending', person_key: customerKey, run_day: brtDateAfter(0),
             }).select('id').single();
             if (reserve.error) {
-              if (reserve.error.code === '23505') { log.info(`[BIRTHDAY] ${customer.name}: já reservado hoje por outra configuração/execução, pulando`); processedKeys.add(customerKey); continue; }
+              if (reserve.error.code === '23505') { log.info(`[BIRTHDAY] ${customer.name}: já reservado hoje por outra configuração/execução, pulando`); processedKeys.add(customerKey); await giveBackSlot(); continue; }
               throw reserve.error;
             }
             execId = reserve.data.id as string;
 
             // Número sem WhatsApp: não manda por ele; se o e-mail também não puder levar, nem cria o cupom
             // (antes o cupom era criado e ficava ativo na loja sem ninguém receber).
-            const emailUsable = !!(config.email_enabled && config.email_integration_id && customer.email && !emailBlocked);
             let waNoAccount = false;
             if (whatsappConfig && waPhone && !waBlocked) {
               const exists = await whatsappExists(whatsappConfig.evolutionApiUrl, whatsappConfig.evolutionApiKey, String(whatsappConfig.instanceName), formatPhoneNumber(waPhone));
               waNoAccount = exists === false;
+              if (waNoAccount) await giveBackSlot();
             }
             if (waNoAccount && !emailUsable) {
               log.info(`[BIRTHDAY] ${customer.name}: número sem WhatsApp e sem e-mail liberado, sem cupom e sem envio`);
@@ -369,6 +382,7 @@ Deno.serve(async (req) => {
               if (!issued.ok) {
                 log.error(`[BIRTHDAY] Failed to create coupon for ${customer.name}: ${issued.status} - ${issued.error}`);
                 await supabase.from('birthday_executions').update({ coupon_code: couponCode, status: 'failed', error_message: `Coupon creation failed: ${issued.error}` }).eq('id', execId);
+                await giveBackSlot();
                 continue;
               }
               couponCode = issued.code;
@@ -395,6 +409,8 @@ Deno.serve(async (req) => {
             // Send WhatsApp
             if (whatsappConfig && waPhone && !waBlocked && !waNoAccount) {
               const result = await sendWhatsAppMessage(whatsappConfig, waPhone, message);
+              // a vez só volta se o WhatsApp recusou com certeza (nada saiu); sem resposta (pode ter saído) fica gasta
+              if (result.success || !result.error || isAmbiguousSendError(result.error)) waSlot = false;
               if (result.success) {
                 sent = true; waSent = true;
                 log.info(`[BIRTHDAY] ✅ WhatsApp sent to ${customer.name}`);
@@ -419,6 +435,7 @@ Deno.serve(async (req) => {
                 errorMsg = result.error || 'WhatsApp send failed';
                 log.error(`[BIRTHDAY] WhatsApp failed for ${customer.name}: ${errorMsg}`);
               }
+              await giveBackSlot(); // recusado: nada saiu, a vez volta
             }
 
             // Send Email
@@ -499,7 +516,8 @@ Deno.serve(async (req) => {
           } catch (custError: unknown) {
             const msg = custError instanceof Error ? custError.message : 'Unknown error';
             log.error(`[BIRTHDAY] Error processing ${customer.name}:`, msg);
-            
+            await giveBackSlot();
+
             // erro depois do envio pode ter sido tarde demais para saber se chegou: marca falha e deixa o limite diário de tentativas decidir
             if (execId) await supabase.from('birthday_executions').update({ status: 'failed', error_message: msg }).eq('id', execId);
             else await supabase.from('birthday_executions').insert({ tenant_id: tenantId, config_id: config.id, customer_name: customer.name, customer_phone: customer.phone, customer_email: customer.email, customer_source: customer.source, action_type: 'birthday_message', status: 'failed', error_message: msg });

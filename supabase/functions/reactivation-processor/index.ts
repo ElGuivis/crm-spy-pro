@@ -13,7 +13,7 @@ import { isAmbiguousSendError, isPermanentRecipientError } from "../_shared/outb
 import { findInactiveCustomers } from "./inactive-customers.ts";
 import { brtDateAfter, brtDayStartIso, inSendWindow } from "../_shared/brt.ts";
 import { paceQuota, pauseBetweenSends } from "../_shared/send-pacing.ts";
-import { claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
+import { claimWhatsAppSlot, PACED_NOTE, releaseWhatsAppSlot } from "../_shared/whatsapp-pace.ts";
 import { storeHostsLoader, tagStoreLinks } from "../_shared/store-link-utm.ts";
 
 const RUN_BUDGET_MS = 110_000; // o runtime derruba a chamada perto de 150 s
@@ -193,9 +193,11 @@ Deno.serve(async (req) => {
             last_order_date: customer.lastOrderDate, days_inactive: customer.daysInactive, cycle_step: currentStep.step_number,
             customer_key: key, attempt_no: attemptNo, status: 'pending', tokens_used: 0,
           }).select('id').single();
-          if (claimErr) { if (claimErr.code !== '23505') log.error(`[REACTIVATION] não reservou ${customer.name}:`, claimErr.message); continue; }
+          // a vez do número volta sempre que nada saiu (reserva repetida, cupom recusado, número sem WhatsApp, provedor recusou)
+          const giveBackSlot = () => releaseWhatsAppSlot(supabase, whatsappConfig.instanceName, 'promo');
+          if (claimErr) { if (claimErr.code !== '23505') log.error(`[REACTIVATION] não reservou ${customer.name}:`, claimErr.message); await giveBackSlot(); continue; }
           const execId = (claimed as { id: string }).id;
-          const release = () => supabase.from('reactivation_executions').delete().eq('id', execId); // volta a ser elegível na próxima rodada
+          const release = async () => { await supabase.from('reactivation_executions').delete().eq('id', execId); await giveBackSlot(); }; // volta a ser elegível na próxima rodada
           attempted++;
 
           try {
@@ -239,6 +241,7 @@ Deno.serve(async (req) => {
               if (isPermanentRecipientError(err)) {
                 // número sem WhatsApp: não adianta repetir (nem neste passo nem nos próximos)
                 await supabase.from('reactivation_executions').update({ status: 'unreachable', error_message: err }).eq('id', execId);
+                await giveBackSlot();
               } else if (isAmbiguousSendError(err)) {
                 // tempo esgotado: pode ter saído; repetir duplicaria. Fica registrado e o ciclo segue
                 await supabase.from('reactivation_executions').update({ status: 'failed', error_message: `Envio não confirmado: ${err}` }).eq('id', execId);

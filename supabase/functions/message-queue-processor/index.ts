@@ -5,10 +5,10 @@ import { readSmtpPassword } from "../_shared/credential-helpers.ts";
 import { sendEmail as sharedSendEmail, getEmailConfig } from "../_shared/email-sender.ts";
 import { unsubscribeFor, withHtmlFooter, type SystemEmailKind } from "../_shared/email-unsubscribe-link.ts";
 import { isAmbiguousSendError, isInstanceDown, isPermanentRecipientError } from "../_shared/outbound-errors.ts";
-import { claimWhatsAppSlot, PACED_NOTE, queueMessageKind, type WaSendKind } from "../_shared/whatsapp-pace.ts";
+import { claimWhatsAppSlot, queueMessageKind, slotBlockNote, whatsAppSlotBlock, type SlotBlock, type WaSendKind } from "../_shared/whatsapp-pace.ts";
 import { applyTracking, lookupTracking, normStatus } from "../_shared/order-notification-render.ts";
 import { nextWindowOpen } from "../_shared/send-window.ts";
-import { customerRepliedSince, isNotConcludedStatus, NOT_CONCLUDED_GRACE_MIN, notConcludedVerdict } from "./superseded.ts";
+import { customerRepliedSince, isNotConcludedStatus, NOT_CONCLUDED_GRACE_MIN, notConcludedVerdict, staleCashbackReminder } from "./superseded.ts";
 import { normPhone, recordTouches } from "../_shared/contact-policy.ts";
 import { ensureAutomationConversation } from "../_shared/automation-conversation.ts";
 import { sendWhatsAppMessage as sharedSendWhatsApp, type WhatsAppConfig } from "../_shared/whatsapp-sender.ts";
@@ -100,6 +100,7 @@ Deno.serve(async (req) => {
     // Aviso de pedido sem a vez = ritmo (vale para todos os tipos); lembrete/promoção pode ser só o limite do dia.
     const pacedInstances = new Set<string>();
     const STRICTER: Record<WaSendKind, WaSendKind[]> = { transactional: ['transactional', 'reminder', 'promo'], reminder: ['reminder', 'promo'], promo: ['promo'] };
+    const paceBlocks = new Map<string, SlotBlock>(); // motivo da espera por número+tipo (uma consulta por rodada)
     let paced = 0;
     const holdForReconnect = async (m: { id: string; created_at?: string | null }): Promise<boolean> => {
       const ageH = m.created_at ? (Date.now() - Date.parse(m.created_at)) / 3_600_000 : 0;
@@ -181,6 +182,17 @@ Deno.serve(async (req) => {
           log.info(`[MESSAGE-QUEUE-PROCESSOR] ⏭️ Message ${msg.id} CANCELLED - ${why}`);
           await supabase.from('message_queue').update({ status: 'cancelled', last_error: why }).eq('id', msg.id);
           await setExecution(sb, msg.metadata, msg.channel, { status: 'cancelled', error_message: why });
+          failed++;
+          continue;
+        }
+      }
+
+      // Lembrete de cashback que esperou na fila (ritmo, limite do dia, número caído): não sai se o cupom já foi usado,
+      // desativado ou venceu ("seu cupom está vencendo" depois de vencer).
+      if (msg.reference_type === 'cashback_reminder' && msg.reference_id) {
+        const why = await staleCashbackReminder(sb as never, msg.reference_id as string);
+        if (why) {
+          await supabase.from('message_queue').update({ status: 'cancelled', last_error: why }).eq('id', msg.id);
           failed++;
           continue;
         }
@@ -306,12 +318,17 @@ Deno.serve(async (req) => {
           if (integration?.metadata) {
             const metadata = integration.metadata as Record<string, unknown>;
             const instanceName = (metadata.instanceName || metadata.instance_name) as string;
-            // ritmo por número (todas as automações somadas): sem a vez, volta para a fila sem gastar tentativa e sem mudar
-            // next_retry_at (sai na próxima rodada, na mesma ordem). Antes a rodada mandava até 50 seguidas, sem pausa.
+            // ritmo por número (todas as automações somadas): sem a vez, volta para a fila sem gastar tentativa. Só o ritmo
+            // (minutos) mantém o lugar na fila; limite do dia e recuperação empurram next_retry_at para quando der, senão 50
+            // lembretes presos ocupariam toda rodada e um aviso de pedido novo não entraria (auditoria de 18/12/2026).
             const sendKind = queueMessageKind(msg.reference_type, msg.metadata?.kind as string | undefined);
-            if (instanceName && (pacedInstances.has(`${instanceName}:${sendKind}`) || !(await claimWhatsAppSlot(supabase, instanceName, sendKind)))) {
+            const paceKey = `${instanceName}:${sendKind}`;
+            if (instanceName && (pacedInstances.has(paceKey) || !(await claimWhatsAppSlot(supabase, instanceName, sendKind)))) {
               for (const k of STRICTER[sendKind]) pacedInstances.add(`${instanceName}:${k}`);
-              await supabase.from('message_queue').update({ status: 'pending', last_error: PACED_NOTE }).eq('id', msg.id);
+              let block = paceBlocks.get(paceKey);
+              if (!block) { block = await whatsAppSlotBlock(supabase, instanceName, sendKind); paceBlocks.set(paceKey, block); }
+              const later = block.reason !== 'pace' && block.until ? { next_retry_at: block.until } : {};
+              await supabase.from('message_queue').update({ status: 'pending', last_error: slotBlockNote(block), ...later }).eq('id', msg.id);
               paced++;
               continue;
             }

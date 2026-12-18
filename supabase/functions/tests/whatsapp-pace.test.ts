@@ -1,7 +1,9 @@
 // Proteção do número de WhatsApp (17/12/2026): tipo de cada mensagem e o catálogo em recuperação.
 // As regras do banco (limites, recuperação, gatilho) foram testadas na migration 20261217000006 em transação com ROLLBACK.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { abandonmentKind, claimWhatsAppSlot, queueMessageKind, type WaSendKind } from "../_shared/whatsapp-pace.ts";
+import {
+  abandonmentKind, claimWhatsAppSlot, PACED_NOTE, queueMessageKind, releaseWhatsAppSlot, slotBlockNote, whatsAppSlotBlock, type WaSendKind,
+} from "../_shared/whatsapp-pace.ts";
 import { catalogWaitMs, CATALOG_GAP_MS, CATALOG_GAP_WARM_MS } from "../whatsapp-send-catalog/pace.ts";
 
 Deno.test("queueMessageKind: aviso de pedido é transacional, lembrete de pedido/cashback é lembrete, resto é promoção", () => {
@@ -38,4 +40,22 @@ Deno.test("catálogo: em recuperação depois de uma queda usa o intervalo maior
   assertEquals(catalogWaitMs(base, now), CATALOG_GAP_MS);
   assertEquals(catalogWaitMs({ ...base, recovery_until: iso(now + 3600_000) }, now), CATALOG_GAP_WARM_MS);
   assertEquals(catalogWaitMs({ ...base, recovery_until: iso(now - 1000) }, now), CATALOG_GAP_MS);
+});
+
+Deno.test("whatsAppSlotBlock: limite do dia e recuperação trazem até quando; resto (ou erro) é só o ritmo", async () => {
+  const rpcWith = (data: unknown, error: { message: string } | null = null) => ({ rpc: () => Promise.resolve({ data, error }) });
+  assertEquals(await whatsAppSlotBlock(rpcWith({ reason: "cap", until: "2026-12-19T11:00:00Z" }), "out", "promo"), { reason: "cap", until: "2026-12-19T11:00:00Z" });
+  assertEquals(await whatsAppSlotBlock(rpcWith({ reason: "recovery", until: "2026-12-20T13:00:00Z" }), "out", "reminder"), { reason: "recovery", until: "2026-12-20T13:00:00Z" });
+  assertEquals(await whatsAppSlotBlock(rpcWith({ reason: "pace", until: "2026-12-18T05:00:00Z" }), "out", "promo"), { reason: "pace", until: "2026-12-18T05:00:00Z" });
+  assertEquals(await whatsAppSlotBlock(rpcWith(null), "out", "promo"), { reason: "pace", until: null });
+  assertEquals(await whatsAppSlotBlock(rpcWith(null, { message: "x" }), "out", "promo"), { reason: "pace", until: null });
+  assertEquals(slotBlockNote({ reason: "pace", until: null }), PACED_NOTE);
+});
+
+Deno.test("releaseWhatsAppSlot: devolve com o tipo; sem número não chama o banco", async () => {
+  const calls: { p_instance: string; p_kind: WaSendKind }[] = [];
+  const sb = { rpc: (fn: string, args: { p_instance: string; p_kind: WaSendKind }) => { assertEquals(fn, "release_whatsapp_send_slot"); calls.push(args); return Promise.resolve({ data: null, error: null }); } };
+  await releaseWhatsAppSlot(sb, "UseChronic", "promo");
+  await releaseWhatsAppSlot(sb, null, "promo");
+  assertEquals(calls, [{ p_instance: "UseChronic", p_kind: "promo" }]);
 });

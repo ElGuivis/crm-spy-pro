@@ -79,3 +79,15 @@ export async function customerRepliedSince(sb: Sb, tenantId: string, phone: stri
     .in("conversation_id", convIds).eq("direction", "inbound").gte("created_at", sinceIso);
   return (count ?? 0) > 0;
 }
+
+/** Lembrete de cashback da fila que perdeu o sentido: cupom usado, desativado ou vencido. null = pode sair. */
+export async function staleCashbackReminder(sb: Sb, reminderId: string): Promise<string | null> {
+  const { data } = await sb.from("cashback_reminders")
+    .select("coupon:generated_coupons(used_at, li_ativo, expires_at)").eq("id", reminderId).maybeSingle();
+  const coupon = (data as { coupon?: { used_at: string | null; li_ativo: boolean | null; expires_at: string | null } | null } | null)?.coupon;
+  if (!coupon) return null; // sem o vínculo (ou consulta falhou): não barra
+  if (coupon.used_at) return "Cupom já usado: lembrete cancelado";
+  if (coupon.li_ativo === false) return "Cupom desativado: lembrete cancelado";
+  if (coupon.expires_at && Date.parse(coupon.expires_at) < Date.now()) return "Cupom vencido: lembrete cancelado";
+  return null;
+}

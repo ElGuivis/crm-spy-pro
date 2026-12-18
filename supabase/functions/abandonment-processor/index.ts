@@ -6,7 +6,7 @@ import { liAuthHeader } from "../_shared/li-auth.ts";
 import { getAutomationConfig, optOutAutomation } from "../_shared/li-marketing.ts";
 import { cartUrl, inQuietHours, nextDueStep, stepChannels, type FlowStep } from "../_shared/abandonment-render.ts";
 import { shortLinkFor } from "../_shared/short-links.ts";
-import { abandonmentKind, claimWhatsAppSlot, PACED_NOTE } from "../_shared/whatsapp-pace.ts";
+import { abandonmentKind, claimWhatsAppSlot, PACED_NOTE, releaseWhatsAppSlot } from "../_shared/whatsapp-pace.ts";
 import { closeEmailSessions, sendEmailStep } from "./email-step.ts";
 import { hasWhatsApp, loadWhatsAppInstance, sendWhatsAppStep } from "./whatsapp-step.ts";
 import { issueStepCoupon, NO_COUPON } from "./coupon-step.ts";
@@ -239,8 +239,11 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
     // link curto do carrinho (domínio curto da loja); sem ele, vai o link longo
     cand.cart_link = await shortLinkFor(supabase, { tenantId: flow.tenant_id, seed: cand.id, target: cartUrl(storeUrl, cand.items ?? []), fallback: cartUrl(storeUrl), base: shortBase });
 
+    // a vez do WhatsApp foi pega acima: se a etapa parar antes de enviar (cupom recusado, outra rodada já reservou), devolve
+    const giveBackSlot = () => releaseWhatsAppSlot(supabase, instance, abandonmentKind(flow.kind));
     const issued = await issueStepCoupon(ctx, flow, step, cand);
     if (issued.error) {
+      if (willSend.includes("whatsapp")) await giveBackSlot();
       for (const channel of willSend) await record(channel, "failed", { reason: issued.error.slice(0, 300) });
       stats.failed += willSend.length;
       if (issued.abort) break;
@@ -252,7 +255,7 @@ async function processFlow(ctx: Ctx, flow: Flow): Promise<Record<string, unknown
       const { data: claimed } = await supabase.from("abandonment_flow_sends")
         .upsert({ tenant_id: flow.tenant_id, abandonment_id: cand.id, kind: flow.kind, step_id: step.id, channel, status: "sending" }, { onConflict: "abandonment_id,step_id,channel", ignoreDuplicates: true })
         .select("id").maybeSingle();
-      if (!claimed) continue;
+      if (!claimed) { if (channel === "whatsapp") await giveBackSlot(); continue; }
 
       const outcome: SendOutcome & { flowCampaignId?: string } = channel === "email"
         ? await sendEmailStep(ctx, flow, step, cand, storeUrl, issued.coupon ?? NO_COUPON)
