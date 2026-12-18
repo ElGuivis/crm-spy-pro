@@ -18,7 +18,7 @@ const Progress = React.forwardRef<
   >
     <ProgressPrimitive.Indicator
       className={cn(
-        "h-full flex-1 bg-primary transition-all",
+        "h-full flex-1 bg-primary transition-transform duration-base ease-standard",
         indeterminate && "w-1/3 animate-[progress-indeterminate_1.5s_ease-in-out_infinite]"
       )}
       style={indeterminate ? undefined : { transform: `translateX(-${100 - (value || 0)}%)` }}

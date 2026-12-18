@@ -154,7 +154,7 @@ export function InviteDialog({ open, onOpenChange, tenantId }: Props) {
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-              <Button type="submit" className="gradient-whatsapp" disabled={isLoading}>
+              <Button type="submit" className="gradient-primary" disabled={isLoading}>
                 {isLoading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Gerando...</> : <><Link2 className="w-4 h-4 mr-2" />Gerar Link de Convite</>}
               </Button>
             </DialogFooter>

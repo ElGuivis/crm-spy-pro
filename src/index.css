@@ -15,31 +15,34 @@
     --popover: 0 0% 100%;
     --popover-foreground: 220 20% 10%;
 
-    --primary: 142 70% 45%;
+    /* Verde da marca no mesmo tom (142), escurecido para o texto branco passar no AA (5,1:1).
+       O verde vivo (#22C35D) segue como cor da marca: --whatsapp, menu lateral, logo, modo escuro. */
+    --primary: 142 72% 29%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 220 14% 96%;
+    --secondary: 220 14% 95%;
     --secondary-foreground: 220 20% 20%;
 
-    --muted: 220 14% 96%;
-    --muted-foreground: 220 10% 50%;
+    --muted: 220 14% 95%;
+    --muted-foreground: 220 9% 43%;
 
-    --accent: 142 70% 45%;
-    --accent-foreground: 0 0% 100%;
+    /* Realce suave (passar o mouse em menus, item escolhido): verde claro com texto verde escuro */
+    --accent: 142 45% 93%;
+    --accent-foreground: 142 72% 22%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 72% 46%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 220 14% 90%;
-    --input: 220 14% 90%;
-    --ring: 142 70% 45%;
+    --border: 220 14% 89%;
+    --input: 220 13% 84%;
+    --ring: 142 72% 29%;
 
     --radius: 0.75rem;
 
     --sidebar-background: 220 25% 8%;
     --sidebar-foreground: 220 10% 70%;
     --sidebar-primary: 142 70% 45%;
-    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-primary-foreground: 142 60% 6%;
     --sidebar-accent: 220 20% 15%;
     --sidebar-accent-foreground: 220 10% 90%;
     --sidebar-border: 220 20% 15%;
@@ -49,12 +52,14 @@
     --whatsapp: 142 70% 45%;
     --whatsapp-dark: 142 70% 35%;
     --whatsapp-light: 142 70% 90%;
+    /* Texto sobre o verde vivo (balão enviado): 7,9:1 */
+    --whatsapp-foreground: 142 60% 6%;
     
-    --success: 142 70% 45%;
+    --success: 142 72% 29%;
     --success-foreground: 0 0% 100%;
     --warning: 38 92% 50%;
-    --warning-foreground: 38 92% 20%;
-    --info: 217 91% 60%;
+    --warning-foreground: 28 85% 15%;
+    --info: 217 80% 46%;
     --info-foreground: 0 0% 100%;
     --instagram: 330 80% 60%;
     --instagram-foreground: 0 0% 100%;
@@ -62,21 +67,37 @@
     --surface-1: 220 20% 97%;
     --surface-2: 0 0% 100%;
     --surface-3: 220 14% 96%;
+
+    --skeleton: 220 14% 91%;
+    --skeleton-highlight: 220 14% 96%;
     
     --gradient-whatsapp: linear-gradient(135deg, hsl(142 70% 45%) 0%, hsl(142 70% 35%) 100%);
+    /* Mesmo verde, escuro o bastante para levar texto branco (botões, iniciais) */
+    --gradient-primary: linear-gradient(135deg, hsl(142 70% 33%) 0%, hsl(142 74% 25%) 100%);
     --gradient-dark: linear-gradient(180deg, hsl(220 25% 10%) 0%, hsl(220 25% 6%) 100%);
     --gradient-card: linear-gradient(135deg, hsl(0 0% 100%) 0%, hsl(220 14% 98%) 100%);
     --gradient-hero: radial-gradient(ellipse 80% 60% at 50% -20%, hsl(142 70% 45% / 0.12) 0%, transparent 70%);
     --gradient-section: radial-gradient(ellipse at center, hsl(142 70% 45% / 0.04) 0%, transparent 70%);
     
     --shadow-sm: 0 1px 2px 0 hsl(220 20% 10% / 0.05);
-    --shadow-md: 0 4px 6px -1px hsl(220 20% 10% / 0.1), 0 2px 4px -2px hsl(220 20% 10% / 0.1);
-    --shadow-lg: 0 10px 15px -3px hsl(220 20% 10% / 0.1), 0 4px 6px -4px hsl(220 20% 10% / 0.1);
+    --shadow-md: 0 4px 8px -2px hsl(220 20% 10% / 0.07), 0 2px 4px -2px hsl(220 20% 10% / 0.05);
+    --shadow-lg: 0 12px 24px -6px hsl(220 20% 10% / 0.1), 0 4px 8px -4px hsl(220 20% 10% / 0.06);
     --shadow-glow: 0 0 40px hsl(142 70% 45% / 0.15);
     --shadow-glow-lg: 0 0 80px hsl(142 70% 45% / 0.2), 0 0 30px hsl(142 70% 45% / 0.1);
+
+    /* Movimento: toque 90 ms, menus 160 ms, abas/painéis/avisos 240 ms, só página pública 380 ms.
+       Nada acima de 400 ms em ação do operador. */
+    --dur-instant: 90ms;
+    --dur-fast: 160ms;
+    --dur-base: 240ms;
+    --dur-slow: 380ms;
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   }
 
   .dark {
+    color-scheme: dark;
     --background: 220 25% 6%;
     --foreground: 220 10% 95%;
 
@@ -86,28 +107,37 @@
     --popover: 220 25% 10%;
     --popover-foreground: 220 10% 95%;
 
+    /* No escuro o verde vivo da marca fica, com texto escuro (7,9:1) */
     --primary: 142 70% 45%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 142 60% 6%;
 
     --secondary: 220 20% 15%;
     --secondary-foreground: 220 10% 90%;
 
     --muted: 220 20% 15%;
-    --muted-foreground: 220 10% 50%;
+    --muted-foreground: 220 10% 62%;
 
-    --accent: 142 70% 45%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 142 30% 16%;
+    --accent-foreground: 142 60% 80%;
 
-    --destructive: 0 62% 50%;
+    --destructive: 0 70% 58%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 220 20% 15%;
-    --input: 220 20% 15%;
+    --border: 220 20% 16%;
+    --input: 220 18% 22%;
     --ring: 142 70% 45%;
+
+    --success: 142 70% 45%;
+    --success-foreground: 142 60% 6%;
+    --info: 217 85% 62%;
+    --info-foreground: 220 40% 8%;
     
     --surface-1: 220 25% 8%;
     --surface-2: 220 25% 10%;
     --surface-3: 220 20% 15%;
+
+    --skeleton: 220 20% 15%;
+    --skeleton-highlight: 220 20% 20%;
     
     --gradient-card: linear-gradient(135deg, hsl(220 25% 12%) 0%, hsl(220 25% 8%) 100%);
   }
@@ -118,9 +148,39 @@
     @apply border-border;
   }
 
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-family: 'Inter', system-ui, sans-serif;
+    /* Inter: 1 de um andar e dígitos abertos (lê melhor em números pequenos) */
+    font-feature-settings: "cv11", "cv02", "cv03", "cv04";
+  }
+
+  h1, h2, h3 {
+    letter-spacing: -0.018em;
+    text-wrap: balance;
+  }
+
+  /* Colunas de números alinhadas (valores, quantidades, datas) */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background-color: hsl(var(--primary) / 0.18);
+  }
+}
+
+/* Curva padrão das animações de abrir/fechar (menus, janelas, avisos); a classe ease-* da peça ainda manda */
+@layer components {
+  .animate-in {
+    animation-timing-function: var(--ease-standard);
+  }
+  .animate-out {
+    animation-timing-function: var(--ease-exit);
   }
 }
 
@@ -129,8 +189,26 @@
     background: var(--gradient-whatsapp);
   }
   
+  .gradient-primary {
+    background: var(--gradient-primary);
+  }
+
   .gradient-dark {
     background: var(--gradient-dark);
+  }
+
+  /* Carregando: brilho que passa devagar (parado com "reduzir movimento") */
+  .skeleton {
+    background-color: hsl(var(--skeleton));
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      hsl(var(--skeleton-highlight) / 0.9) 50%,
+      transparent 100%
+    );
+    background-size: 200% 100%;
+    background-repeat: no-repeat;
+    animation: skeleton-sweep 1.6s var(--ease-standard) infinite;
   }
   
   .gradient-card {
@@ -180,7 +258,7 @@
 
   /* Hover scale */
   .hover-scale {
-    @apply transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98];
+    @apply transition-transform duration-fast ease-standard hover:scale-[1.03] active:scale-[0.98];
   }
 
   /* Link underline animation */
@@ -198,7 +276,7 @@
   /* Premium card hover effect */
   .card-premium {
     @apply relative overflow-hidden rounded-2xl bg-card border border-border/50 shadow-sm;
-    @apply transition-all duration-300 ease-out;
+    @apply transition-[box-shadow,border-color,transform] duration-base ease-standard;
   }
   .card-premium:hover {
     @apply shadow-lg -translate-y-0.5;
@@ -259,7 +337,7 @@
 
   /* Interactive card — subtle lift on hover */
   .card-interactive {
-    @apply transition-all duration-200 ease-out cursor-pointer;
+    @apply transition-[box-shadow,border-color,transform] duration-fast ease-standard cursor-pointer;
   }
   .card-interactive:hover {
     @apply -translate-y-0.5 shadow-md;
@@ -386,5 +464,30 @@ html[data-keyboard="open"] .composer-safe-bottom {
   textarea,
   select {
     font-size: 16px !important;
+  }
+}
+
+@keyframes skeleton-sweep {
+  0% { background-position: 150% 0; }
+  100% { background-position: -50% 0; }
+}
+
+/* Quem pediu "reduzir movimento" no aparelho: tudo aparece na hora (o giro de "carregando" continua,
+   senão parece travado). 0.01ms e não "none" para o Radix seguir recebendo o fim da animação. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .skeleton {
+    background-image: none;
   }
 }

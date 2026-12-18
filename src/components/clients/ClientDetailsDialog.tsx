@@ -135,7 +135,7 @@ const ClientDetailsDialog = ({ client, open, onOpenChange }: ClientDetailsDialog
       <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-start gap-3">
-            <div className="h-12 w-12 rounded-full gradient-whatsapp flex items-center justify-center text-primary-foreground font-semibold text-lg shrink-0">
+            <div className="h-12 w-12 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-lg shrink-0">
               {initials(client.name)}
             </div>
             <div className="flex-1 min-w-0">

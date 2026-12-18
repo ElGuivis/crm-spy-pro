@@ -62,7 +62,7 @@ export function EmptyState({
         className="flex items-center gap-3 mt-5"
       >
         {actionLabel && onAction && (
-          <Button onClick={onAction} className="gap-2 gradient-whatsapp">
+          <Button onClick={onAction} className="gap-2 gradient-primary">
             {actionLabel}
           </Button>
         )}

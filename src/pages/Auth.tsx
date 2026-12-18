@@ -116,7 +116,7 @@ export default function Auth() {
                 </div>
               </div>
 
-              <Button type="submit" className="w-full gradient-whatsapp" disabled={isLoading}>
+              <Button type="submit" className="w-full gradient-primary" disabled={isLoading}>
                 {isLoading ? (
                   <>
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />

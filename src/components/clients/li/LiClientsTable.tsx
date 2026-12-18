@@ -98,7 +98,7 @@ export function LiClientsTable({ clients, isLoading, pageSize, searchTerm, isSyn
               >
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-full gradient-whatsapp flex items-center justify-center text-primary-foreground font-semibold text-sm">
+                    <div className="h-9 w-9 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
                       {getInitials(client.name)}
                     </div>
                     <div>

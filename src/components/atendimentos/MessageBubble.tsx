@@ -13,11 +13,12 @@ interface MessageBubbleProps {
 
 function StatusIcon({ status }: { status: string }) {
   switch (status) {
-    case 'queued': return <Clock className="h-3 w-3 text-muted-foreground" />;
-    case 'sent': return <Check className="h-3 w-3 text-muted-foreground" />;
-    case 'delivered': return <CheckCheck className="h-3 w-3 text-muted-foreground" />;
-    case 'read': return <CheckCheck className="h-3 w-3 text-blue-500" />;
-    case 'failed': return <AlertCircle className="h-3 w-3 text-destructive" />;
+    // Só aparece no balão enviado (verde da marca): cores escuras para ler sobre o verde
+    case 'queued': return <Clock role="img" aria-label="Na fila" className="h-3 w-3 text-whatsapp-foreground/70" />;
+    case 'sent': return <Check role="img" aria-label="Enviada" className="h-3 w-3 text-whatsapp-foreground/70" />;
+    case 'delivered': return <CheckCheck role="img" aria-label="Entregue" className="h-3 w-3 text-whatsapp-foreground/70" />;
+    case 'read': return <CheckCheck role="img" aria-label="Lida" className="h-3 w-3 text-blue-900" />;
+    case 'failed': return <AlertCircle role="img" aria-label="Não entregue" className="h-3 w-3 text-red-900" />;
     default: return null;
   }
 }
@@ -64,12 +65,12 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         className={cn(
           "max-w-[75%] rounded-lg px-3 py-2",
           isOutbound
-            ? "bg-primary text-primary-foreground rounded-br-sm"
+            ? "bg-whatsapp text-whatsapp-foreground rounded-br-sm"
             : "bg-muted text-foreground rounded-bl-sm"
         )}
       >
         {isAutomation && (
-          <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-primary-foreground/70">
+          <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-whatsapp-foreground/75">
             <Bot className="h-3 w-3" aria-hidden="true" /> Automação
           </span>
         )}
@@ -79,7 +80,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         )}
         {message.status === "failed" && <p className="text-xs mt-1 text-destructive-foreground/90 bg-destructive/80 rounded px-1.5 py-0.5 inline-block">Não entregue{message.error_json && typeof (message.error_json as { code?: string }).code === "string" && (message.error_json as { code?: string }).code === "recipient_unreachable" ? " (número sem WhatsApp)" : ""}</p>}
         <div className={cn("flex items-center gap-1 mt-1", isOutbound ? "justify-end" : "justify-start")}>
-          <span className={cn("text-xs", isOutbound ? "text-primary-foreground/70" : "text-muted-foreground")}>{time}</span>
+          <span className={cn("text-xs", isOutbound ? "text-whatsapp-foreground/75" : "text-muted-foreground")}>{time}</span>
           {isOutbound && <StatusIcon status={message.status} />}
         </div>
       </div>

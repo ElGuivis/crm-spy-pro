@@ -3,6 +3,20 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.20.0',
+    date: '18 Dez 2026',
+    items: [
+      { type: 'improvement', text: 'Visual mais firme, sem mudar a cara do SpyPro: o verde dos botões ficou um pouco mais escuro para o texto branco ser lido com facilidade, e os textos cinza e vermelhos ganharam contraste. O verde vivo da marca continua no menu, no logo e nos balões da conversa' },
+      { type: 'improvement', text: 'Conversa: os balões enviados têm o mesmo verde de sempre, agora com o texto escuro (o branco sobre o verde era difícil de ler). Os vistos de entregue e lida aparecem melhor' },
+      { type: 'improvement', text: 'Menus e listas: o item sob o mouse e a conversa escolhida ficam em verde-claro, em vez de verde forte. Os menus abrem a partir do botão tocado' },
+      { type: 'improvement', text: 'Movimento mais suave e rápido: os botões afundam de leve ao tocar, janelas e gavetas abrem mais rápido, o fundo escuro atrás das janelas ficou mais leve e as telas carregando mostram blocos com um brilho que passa devagar' },
+      { type: 'improvement', text: 'Quem liga "reduzir movimento" no celular ou no computador vê tudo aparecer na hora, sem animação' },
+      { type: 'improvement', text: 'Loja Integrada: o botão Sincronizar roda uma etapa por vez (pedidos, clientes, produtos e cupons), como a rodada automática, e não para mais no meio' },
+      { type: 'improvement', text: 'WhatsApp: das 25 mensagens de lembrete e promoção por dia em cada número, as 5 últimas ficam só para lembretes (carrinho, pedido não pago, cashback). As promoções param em 20' },
+      { type: 'fix', text: 'Melhor Envio: o aviso "token vencido, reconecte" não aparece mais por engano quando duas renovações acontecem ao mesmo tempo' },
+    ],
+  },
+  {
     version: '4.19.0',
     date: '18 Dez 2026',
     items: [

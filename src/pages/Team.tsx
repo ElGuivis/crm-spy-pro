@@ -165,7 +165,7 @@ export default function Team() {
           <h1 className="text-2xl font-bold text-foreground">Equipe</h1>
           <p className="text-muted-foreground">Gerencie os membros da sua equipe e suas permissões</p>
         </div>
-        <Button className="gradient-whatsapp" disabled={!tenant?.id} onClick={() => setIsAddDialogOpen(true)}>
+        <Button className="gradient-primary" disabled={!tenant?.id} onClick={() => setIsAddDialogOpen(true)}>
           <UserPlus className="w-4 h-4 mr-2" />
           Convidar Membro
         </Button>

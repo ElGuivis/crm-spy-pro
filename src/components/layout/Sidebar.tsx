@@ -109,10 +109,10 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
           <CollapsibleTrigger asChild>
             <button
               className={cn(
-                "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-fast",
                 childActive
                   ? "bg-sidebar-primary/10 text-sidebar-primary"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:scale-[1.02]"
+                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               )}
             >
               <item.icon className={cn("h-5 w-5 shrink-0", childActive && "text-sidebar-primary")} />
@@ -137,11 +137,11 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         key={item.href || item.label}
         to={item.href!}
         className={cn(
-          "relative flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium transition-all duration-200",
+          "relative flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium transition-colors duration-fast",
           depth > 0 ? "pl-11 pr-3" : "px-3",
           isActive
             ? "bg-sidebar-primary/10 text-sidebar-primary border-l-[3px] border-sidebar-primary ml-0" + (depth > 0 ? " pl-[38px]" : " pl-[9px]")
-            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:scale-[1.02]"
+            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         )}
       >
         <item.icon className={cn("h-5 w-5 shrink-0", isActive && "text-sidebar-primary")} />
@@ -149,7 +149,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         {(() => {
           const badge = getBadgeCount(item.badgeKey);
           return badge && showLabel && (
-            <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold animate-pulse bg-primary text-primary-foreground">
+            <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold animate-pulse bg-sidebar-primary text-sidebar-primary-foreground">
               {badge > 99 ? '99+' : badge}
             </span>
           );
@@ -213,7 +213,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
           {/* User section */}
           <div className="border-t border-sidebar-border p-3">
             <div className="flex items-center gap-3 rounded-lg px-3 py-2">
-              <div className="h-9 w-9 rounded-full gradient-whatsapp flex items-center justify-center text-primary-foreground font-semibold text-sm">
+              <div className="h-9 w-9 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
                 {getUserInitials()}
               </div>
               <div className="flex-1">
@@ -299,7 +299,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
       {/* User section */}
       <div className="border-t border-sidebar-border p-3">
         <div className={cn("flex items-center gap-3 rounded-lg px-3 py-2", collapsed && "justify-center")}>
-          <div className="relative h-9 w-9 rounded-full gradient-whatsapp flex items-center justify-center text-primary-foreground font-semibold text-sm">
+          <div className="relative h-9 w-9 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
             {getUserInitials()}
             <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-primary border-2 border-sidebar" />
           </div>
