@@ -65,7 +65,7 @@ export function TokenUsageCard({ className, limit = 5 }: TokenUsageCardProps) {
           <History className="h-5 w-5 text-muted-foreground" />
         </div>
         <div>
-          <h3 className="font-semibold text-foreground">Uso Recente</h3>
+          <h3 className="font-semibold text-foreground">Uso recente</h3>
           <p className="text-xs text-muted-foreground">Últimas {limit} transações</p>
         </div>
       </div>

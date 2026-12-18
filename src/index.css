@@ -274,14 +274,10 @@
   }
 
   /* Premium card hover effect */
+  /* Cartão parado: sem levantar ao passar o mouse (levantar = dá para clicar; use card-interactive) */
   .card-premium {
-    @apply relative overflow-hidden rounded-2xl bg-card border border-border/50 shadow-sm;
+    @apply relative overflow-hidden rounded-2xl bg-card border border-border/60 shadow-xs;
     @apply transition-[box-shadow,border-color,transform] duration-base ease-standard;
-  }
-  .card-premium:hover {
-    @apply shadow-lg -translate-y-0.5;
-    border-color: hsl(var(--primary) / 0.2);
-    box-shadow: 0 10px 30px -10px hsl(var(--primary) / 0.15), 0 4px 6px -4px hsl(var(--foreground) / 0.05);
   }
 
   /* Strong glassmorphism */
@@ -308,12 +304,9 @@
   .section-divider {
     @apply flex items-center gap-3 mb-4;
   }
+  /* Título de seção igual aos outros do painel (sem maiúsculas) */
   .section-divider h3 {
-    @apply text-sm font-semibold text-muted-foreground uppercase tracking-wider;
-  }
-  .section-divider::after {
-    content: '';
-    @apply flex-1 h-px bg-border/50;
+    @apply text-lg font-semibold text-foreground;
   }
 
   /* Stagger children animation */

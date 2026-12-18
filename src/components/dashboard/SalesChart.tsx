@@ -61,7 +61,7 @@ export function SalesChart({ data, isLoading, title = "Vendas", period = '7d' }:
           <div className="flex gap-4 text-sm">
             <div>
               <span className="text-muted-foreground">Total: </span>
-              <span className="font-semibold text-green-600">{formatCurrency(totalRevenue)}</span>
+              <span className="font-semibold tabular-nums text-primary">{formatCurrency(totalRevenue)}</span>
             </div>
             <div>
               <span className="text-muted-foreground">Pedidos: </span>

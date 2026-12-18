@@ -39,7 +39,7 @@ interface EnhancedDashboardStats {
   activeConversations: number;
   totalContacts: number;
   activeAutomations: number;
-  aiResponseRate: number;
+  aiResponseRate: number | null; // null = IA sem uso no período
   newContactsThisMonth: number;
   conversationChange: number;
   totalShipments: number;
@@ -72,7 +72,7 @@ export function useDashboardStats(): EnhancedDashboardStats {
     activeConversations: 0,
     totalContacts: 0,
     activeAutomations: 0,
-    aiResponseRate: 0,
+    aiResponseRate: null,
     newContactsThisMonth: 0,
     conversationChange: 0,
     totalShipments: 0,
@@ -208,7 +208,7 @@ export function useDashboardStats(): EnhancedDashboardStats {
         const activeAutomations = automationBreakdown.cashback + automationBreakdown.orderNotifications;
 
         // AI success rate
-        let aiResponseRate = 0;
+        let aiResponseRate: number | null = null;
         if (aiLogs && aiLogs.length > 0) {
           const successLogs = aiLogs.filter(log => log.status === 'success');
           aiResponseRate = Math.round((successLogs.length / aiLogs.length) * 100);

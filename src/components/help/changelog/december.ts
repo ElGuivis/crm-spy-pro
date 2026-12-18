@@ -3,6 +3,17 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.23.0',
+    date: '18 Dez 2026',
+    items: [
+      { type: 'improvement', text: 'Painel: os números aparecem inteiros e com ponto (4.207 envios, não "4.2k"), os títulos saíram das letras maiúsculas e os cartões ficaram mais limpos, sem o círculo de enfeite no canto' },
+      { type: 'improvement', text: 'Painel no celular: dois números por linha e as abas numa linha só, que desliza para o lado. A página ficou bem mais curta' },
+      { type: 'improvement', text: 'Painel: mensagens, automações e disparos ficam empilhados ao lado da Matriz RFM, sem cartão grande vazio. Os preços dos planos aparecem com vírgula (R$ 49,90)' },
+      { type: 'fix', text: 'Painel: "Respostas da IA" mostra um traço quando a IA não foi usada no período, em vez de 0% e "Precisa atenção" em vermelho' },
+      { type: 'improvement', text: 'Integrações no Painel: Online, Pendente e Offline em cores suaves e legíveis, sem a faixa grossa colorida do lado' },
+    ],
+  },
+  {
     version: '4.22.0',
     date: '18 Dez 2026',
     items: [

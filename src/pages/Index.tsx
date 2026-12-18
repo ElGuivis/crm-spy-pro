@@ -14,17 +14,18 @@ import { SalesAnalyticsDashboard } from "@/components/dashboard/SalesAnalyticsDa
 import { CampaignAnalyticsDashboard } from "@/components/dashboard/CampaignAnalyticsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  MessageSquare, Users, Zap, TrendingUp, Loader2, PlugZap, Truck, Package, AlertTriangle, CheckCircle2,
-  Megaphone, Bell, Gift, Receipt, LayoutDashboard, Headphones, ShoppingBag, BarChart3, Wallet, Signpost,
+  MessageSquare, Users, TrendingUp, Loader2, PlugZap, Truck, Package, AlertTriangle, CheckCircle2,
+  Receipt, LayoutDashboard, Headphones, ShoppingBag, BarChart3, Wallet, Signpost,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AutomationsSummaryCard, BulkCampaignsSummaryCard } from "@/components/dashboard/OverviewActivityCards";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDashboardStats, useDashboardIntegrations } from "@/hooks/useDashboardStats";
 import { useDashboardHealth } from "@/hooks/useDashboardHealth";
 import { DataHealthBanner } from "@/components/dashboard/DataHealthBanner";
 import { Link } from "react-router-dom";
 import { SetupChecklist } from "@/components/onboarding/SetupChecklist";
+import { cn } from "@/lib/utils";
 
 const ProfitDashboard = lazy(() => import("@/components/dashboard/profit/ProfitDashboard")); // aba Lucro real, só dono/admin
 const SalesOriginDashboard = lazy(() => import("@/components/dashboard/origin/SalesOriginDashboard")); // aba Origem das vendas
@@ -36,12 +37,7 @@ const Index = () => {
   const { integrations, isLoading: integrationsLoading } = useDashboardIntegrations();
   const [activeTab, setActiveTab] = useState(() => (new URLSearchParams(window.location.search).get("tab") === "profit" ? "profit" : "overview")); // ?tab=profit vem da Matriz RFM
 
-  const formatNumber = (num: number) => {
-    if (num >= 1000) {
-      return (num / 1000).toFixed(1).replace('.0', '') + 'k';
-    }
-    return num.toString();
-  };
+  const formatNumber = (num: number) => num.toLocaleString('pt-BR');
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -54,27 +50,27 @@ const Index = () => {
 
   const statsData = [
     {
-      title: "Conversas Ativas",
-      value: stats.isLoading ? "..." : stats.activeConversations.toString(),
+      title: "Conversas ativas",
+      value: stats.isLoading ? "…" : formatNumber(stats.activeConversations),
       change: stats.conversationChange !== 0 
-        ? `${stats.conversationChange > 0 ? '+' : ''}${stats.conversationChange}% vs último mês` 
-        : "Mesmo que mês anterior",
+        ? `${stats.conversationChange > 0 ? '+' : ''}${stats.conversationChange}% vs mês passado` 
+        : "Igual ao mês passado",
       changeType: stats.conversationChange > 0 ? "positive" as const : 
                   stats.conversationChange < 0 ? "negative" as const : "neutral" as const,
       icon: MessageSquare
     },
     {
-      title: "Total de Contatos",
-      value: stats.isLoading ? "..." : formatNumber(stats.totalContacts),
+      title: "Contatos",
+      value: stats.isLoading ? "…" : formatNumber(stats.totalContacts),
       change: stats.newContactsThisMonth > 0 
-        ? `+${stats.newContactsThisMonth} novos este mês` 
+        ? `+${formatNumber(stats.newContactsThisMonth)} novos este mês` 
         : "Nenhum novo este mês",
       changeType: stats.newContactsThisMonth > 0 ? "positive" as const : "neutral" as const,
       icon: Users
     },
     {
-      title: "Ticket Médio",
-      value: stats.isLoading ? "..." : formatCurrency(
+      title: "Ticket médio",
+      value: stats.isLoading ? "…" : formatCurrency(
         stats.avgTicket > 0 ? stats.avgTicket : 
         (stats.totalOrders30d > 0 ? stats.totalRevenue30d / stats.totalOrders30d : 0)
       ),
@@ -87,11 +83,11 @@ const Index = () => {
       icon: Receipt
     },
     {
-      title: "Taxa de Sucesso IA",
-      value: stats.isLoading ? "..." : `${stats.aiResponseRate}%`,
-      change: stats.aiResponseRate >= 90 ? "Excelente" : 
+      title: "Respostas da IA",
+      value: stats.isLoading ? "…" : stats.aiResponseRate === null ? "—" : `${stats.aiResponseRate}%`,
+      change: stats.aiResponseRate === null ? "IA sem uso no período" : stats.aiResponseRate >= 90 ? "Excelente" :
               stats.aiResponseRate >= 70 ? "Bom" : "Precisa atenção",
-      changeType: stats.aiResponseRate >= 90 ? "positive" as const : 
+      changeType: stats.aiResponseRate === null ? "neutral" as const : stats.aiResponseRate >= 90 ? "positive" as const :
                   stats.aiResponseRate >= 70 ? "neutral" as const : "negative" as const,
       icon: TrendingUp
     }
@@ -99,22 +95,22 @@ const Index = () => {
 
   const shipmentStats = [
     {
-      title: "Total de Envios",
-      value: stats.isLoading ? "..." : formatNumber(stats.totalShipments),
-      change: "Todos os envios sincronizados",
+      title: "Envios",
+      value: stats.isLoading ? "…" : formatNumber(stats.totalShipments),
+      change: "Todos os sincronizados",
       changeType: "neutral" as const,
       icon: Package
     },
     {
-      title: "Em Trânsito",
-      value: stats.isLoading ? "..." : stats.shipmentsInTransit.toString(),
+      title: "Em trânsito",
+      value: stats.isLoading ? "…" : stats.shipmentsInTransit.toString(),
       change: "Postados e em transporte",
       changeType: stats.shipmentsInTransit > 0 ? "positive" as const : "neutral" as const,
       icon: Truck
     },
     {
-      title: "Entregues (mês)",
-      value: stats.isLoading ? "..." : (
+      title: "Entregues no mês",
+      value: stats.isLoading ? "…" : (
         stats.shipmentsDeliveredThisMonth > 0 
           ? stats.shipmentsDeliveredThisMonth.toString()
           : stats.shipmentsDelivered30d.toString()
@@ -129,7 +125,7 @@ const Index = () => {
     },
     {
       title: "Atrasados",
-      value: stats.isLoading ? "..." : stats.shipmentsDelayed.toString(),
+      value: stats.isLoading ? "…" : stats.shipmentsDelayed.toString(),
       change: stats.shipmentsDelayed > 0 ? "Precisam atenção" : "Tudo em dia",
       changeType: stats.shipmentsDelayed > 0 ? "negative" as const : "positive" as const,
       icon: AlertTriangle,
@@ -156,31 +152,31 @@ const Index = () => {
 
       {/* Dashboard Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="w-full justify-start bg-muted/50 p-1 h-auto flex-wrap gap-1 overflow-x-auto">
-          <TabsTrigger value="overview" className="gap-1.5 text-xs data-[state=active]:bg-background">
-            <LayoutDashboard className="h-3.5 w-3.5" />
-            Visão Geral
+        <TabsList className="h-auto gap-1 sm:justify-start">
+          <TabsTrigger value="overview" className="gap-1.5 text-xs">
+            <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
+            Visão geral
           </TabsTrigger>
-          <TabsTrigger value="attendance" className="gap-1.5 text-xs data-[state=active]:bg-background">
-            <Headphones className="h-3.5 w-3.5" />
+          <TabsTrigger value="attendance" className="gap-1.5 text-xs">
+            <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
             Atendimento
           </TabsTrigger>
-          <TabsTrigger value="sales" className="gap-1.5 text-xs data-[state=active]:bg-background">
-            <ShoppingBag className="h-3.5 w-3.5" />
+          <TabsTrigger value="sales" className="gap-1.5 text-xs">
+            <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
             Vendas
           </TabsTrigger>
-          <TabsTrigger value="origin" className="gap-1.5 text-xs data-[state=active]:bg-background">
-            <Signpost className="h-3.5 w-3.5" />
+          <TabsTrigger value="origin" className="gap-1.5 text-xs">
+            <Signpost className="h-3.5 w-3.5" aria-hidden="true" />
             Origem das vendas
           </TabsTrigger>
           {(isOwner || isAdmin) && (
-            <TabsTrigger value="profit" className="gap-1.5 text-xs data-[state=active]:bg-background">
-              <Wallet className="h-3.5 w-3.5" />
+            <TabsTrigger value="profit" className="gap-1.5 text-xs">
+              <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
               Lucro real
             </TabsTrigger>
           )}
-          <TabsTrigger value="campaigns" className="gap-1.5 text-xs data-[state=active]:bg-background">
-            <BarChart3 className="h-3.5 w-3.5" />
+          <TabsTrigger value="campaigns" className="gap-1.5 text-xs">
+            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
             Campanhas
           </TabsTrigger>
         </TabsList>
@@ -207,7 +203,7 @@ const Index = () => {
           {/* Token Balance and Stats Grid */}
           <div className="grid gap-4 grid-cols-1 lg:grid-cols-4 animate-slide-up" style={{ animationDelay: "100ms" }}>
             <TokenBalance variant="card" className="lg:col-span-1" />
-            <div className="lg:col-span-3 grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 stagger-children">
+            <div className="lg:col-span-3 grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-4">
               {statsData.map((stat) => (
                 <StatsCard key={stat.title} {...stat} />
               ))}
@@ -231,11 +227,15 @@ const Index = () => {
             </div>
           )}
 
-          {/* RFM Summary + Messaging Stats */}
-          {(stats.rfmSummary.length > 0 || stats.msgsSent30d > 0 || stats.msgsReceived30d > 0) && (
-            <div className="grid gap-4 md:gap-6 grid-cols-1 lg:grid-cols-2 animate-slide-up" style={{ animationDelay: "175ms" }}>
+          {/* RFM à esquerda; mensagens, automações e disparos empilhados à direita (sem cartão vazio esticado) */}
+          {(stats.rfmSummary.length > 0 || stats.msgsSent30d > 0 || stats.msgsReceived30d > 0 || stats.activeAutomations > 0 || hasBulkCampaigns) && (
+            <div className="grid gap-4 md:gap-6 grid-cols-1 lg:grid-cols-2 lg:items-start animate-slide-up" style={{ animationDelay: "175ms" }}>
               <RFMSummaryCard segments={stats.rfmSummary} isLoading={stats.isLoading} />
-              <MessagingStatsCard sent={stats.msgsSent30d} received={stats.msgsReceived30d} isLoading={stats.isLoading} />
+              <div className="space-y-4 md:space-y-6">
+                <MessagingStatsCard sent={stats.msgsSent30d} received={stats.msgsReceived30d} isLoading={stats.isLoading} />
+                {stats.activeAutomations > 0 && <AutomationsSummaryCard {...stats.automationBreakdown} />}
+                {hasBulkCampaigns && <BulkCampaignsSummaryCard {...stats.bulkCampaignStats} />}
+              </div>
             </div>
           )}
 
@@ -245,12 +245,12 @@ const Index = () => {
               <div className="section-divider">
                 <h3>Envios</h3>
               </div>
-              <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-4">
                 {shipmentStats.map((stat) => {
                   const { href, ...statProps } = stat;
                   return href ? (
-                    <Link key={stat.title} to={href}>
-                      <StatsCard {...statProps} className={stat.changeType === 'negative' ? 'border-destructive/50 hover:border-destructive' : ''} />
+                    <Link key={stat.title} to={href} className="block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                      <StatsCard {...statProps} className={cn("card-interactive", stat.changeType === 'negative' && 'border-destructive/40 hover:border-destructive/70')} />
                     </Link>
                   ) : (
                     <StatsCard key={stat.title} {...statProps} />
@@ -260,84 +260,11 @@ const Index = () => {
             </div>
           )}
 
-          {/* Automations Breakdown + Bulk Campaigns */}
-          <div className="grid gap-4 md:gap-6 grid-cols-1 lg:grid-cols-2 animate-slide-up" style={{ animationDelay: "250ms" }}>
-            {stats.activeAutomations > 0 && (
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base font-semibold flex items-center gap-2">
-                    <Zap className="h-4 w-4 text-primary" />
-                    Automações Ativas
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {stats.automationBreakdown.orderNotifications > 0 && (
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Bell className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm text-foreground">Notificações de Pedido</span>
-                      </div>
-                      <span className="text-sm font-medium text-foreground">{stats.automationBreakdown.orderNotifications}</span>
-                    </div>
-                  )}
-                  {stats.automationBreakdown.cashback > 0 && (
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Gift className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm text-foreground">Cashback</span>
-                      </div>
-                      <span className="text-sm font-medium text-foreground">{stats.automationBreakdown.cashback}</span>
-                    </div>
-                  )}
-                  <Link to="/automations">
-                    <Button variant="ghost" size="sm" className="w-full mt-2 text-muted-foreground hover:text-foreground">
-                      Ver automações
-                    </Button>
-                  </Link>
-                </CardContent>
-              </Card>
-            )}
-
-            {hasBulkCampaigns && (
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-base font-semibold flex items-center gap-2">
-                      <Megaphone className="h-4 w-4 text-primary" />
-                      Disparos em Massa (mês)
-                    </CardTitle>
-                    <Link to="/disparos">
-                      <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
-                        Ver todos
-                      </Button>
-                    </Link>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-3 gap-4">
-                    <div className="text-center">
-                      <p className="text-2xl font-bold text-foreground">{stats.bulkCampaignStats.totalCampaigns}</p>
-                      <p className="text-xs text-muted-foreground">Campanhas</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-2xl font-bold text-foreground">{formatNumber(stats.bulkCampaignStats.totalSent)}</p>
-                      <p className="text-xs text-muted-foreground">Enviadas</p>
-                    </div>
-                    <div className="text-center">
-                      <p className="text-2xl font-bold text-foreground">{stats.bulkCampaignStats.successRate}%</p>
-                      <p className="text-xs text-muted-foreground">Taxa Entrega</p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
-
           {/* Three Column Layout */}
           <div className="grid gap-4 md:gap-6 grid-cols-1 lg:grid-cols-2">
             <section className="animate-slide-up" style={{ animationDelay: "350ms" }}>
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold text-foreground">Uso de Tokens</h3>
+                <h3 className="text-lg font-semibold text-foreground">Uso de tokens</h3>
               </div>
               <div className="space-y-4">
                 <TokenUsageCard limit={4} />
@@ -348,16 +275,14 @@ const Index = () => {
             <section className="animate-slide-up" style={{ animationDelay: "400ms" }}>
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold text-foreground">Integrações</h3>
-                <Link to="/integrations">
-                  <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
-                    Gerenciar
-                  </Button>
-                </Link>
+                <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
+                  <Link to="/integrations">Gerenciar</Link>
+                </Button>
               </div>
               <div className="space-y-3">
                 {integrationsLoading ? (
-                  <div className="flex items-center justify-center py-8">
-                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  <div className="flex items-center justify-center py-8" role="status" aria-label="Carregando integrações">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
                   </div>
                 ) : integrations.length > 0 ? (
                   integrations.slice(0, 4).map((integration) => (
@@ -372,13 +297,11 @@ const Index = () => {
                   ))
                 ) : (
                   <div className="flex flex-col items-center justify-center py-8 text-center">
-                    <PlugZap className="h-10 w-10 text-muted-foreground mb-2" />
+                    <PlugZap className="h-10 w-10 text-muted-foreground mb-2" aria-hidden="true" />
                     <p className="text-sm text-muted-foreground">Nenhuma integração configurada</p>
-                    <Link to="/integrations">
-                      <Button variant="outline" size="sm" className="mt-3">
-                        Configurar integrações
-                      </Button>
-                    </Link>
+                    <Button asChild variant="outline" size="sm" className="mt-3">
+                      <Link to="/integrations">Configurar integrações</Link>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -397,14 +320,14 @@ const Index = () => {
         </TabsContent>
 
         <TabsContent value="origin" className="mt-4">
-          <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted/50 motion-reduce:animate-none" aria-label="Carregando…" />}>
+          <Suspense fallback={<div className="skeleton h-64 rounded-xl" role="status" aria-label="Carregando…" />}>
             <SalesOriginDashboard />
           </Suspense>
         </TabsContent>
 
         {(isOwner || isAdmin) && (
           <TabsContent value="profit" className="mt-4">
-            <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted/50 motion-reduce:animate-none" aria-label="Carregando…" />}>
+            <Suspense fallback={<div className="skeleton h-64 rounded-xl" role="status" aria-label="Carregando…" />}>
               <ProfitDashboard />
             </Suspense>
           </TabsContent>

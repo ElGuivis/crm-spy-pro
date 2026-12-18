@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { Check, AlertCircle, Loader2, Clock, RefreshCw, Trash2, FileText, Users, Package, ShoppingCart, StopCircle, MessageSquare, MessageSquareMore, Truck } from "lucide-react";
+import { Check, AlertCircle, Clock, RefreshCw, Trash2, FileText, Users, Package, ShoppingCart, StopCircle, MessageSquare, MessageSquareMore, Truck } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
@@ -69,14 +69,14 @@ const StatusBadge = React.forwardRef<
   React.HTMLAttributes<HTMLSpanElement> & { status: "connected" | "disconnected" | "pending" }
 >(({ status, className: classNameProp, ...props }, ref) => {
   const config = {
-    connected: { icon: Check, label: "Online", className: "bg-primary/10 text-primary border-primary/20" },
-    disconnected: { icon: AlertCircle, label: "Offline", className: "bg-destructive/10 text-destructive border-destructive/20" },
-    pending: { icon: Loader2, label: "Pendente", className: "bg-yellow-500/10 text-yellow-600 border-yellow-500/20" },
+    connected: { icon: Check, label: "Online", className: "bg-emerald-50 text-emerald-800 border-emerald-600/20" },
+    disconnected: { icon: AlertCircle, label: "Offline", className: "bg-red-50 text-red-700 border-red-600/15" },
+    pending: { icon: Clock, label: "Pendente", className: "bg-amber-50 text-amber-800 border-amber-600/25" },
   };
   const { icon: Icon, label, className } = config[status];
   return (
     <span ref={ref} className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium", className, classNameProp)} {...props}>
-      <Icon className={cn("h-3 w-3", status === "pending" && "animate-spin")} />
+      <Icon className="h-3 w-3" aria-hidden="true" />
       {label}
     </span>
   );
@@ -100,18 +100,13 @@ export function IntegrationCard({
 
   return (
     <div className={cn(
-      "group relative overflow-hidden rounded-2xl bg-card p-5 border border-border/50",
-      "transition-all duration-300 hover:shadow-lg hover:border-primary/30",
-      status === "connected" && integrationType === "ecommerce" && "border-l-4 border-l-primary",
-      status === "connected" && integrationType === "whatsapp" && "border-l-4 border-l-green-500",
-      status === "connected" && integrationType === "chatwoot" && "border-l-4 border-l-orange-500",
-      status === "connected" && integrationType === "shipping" && "border-l-4 border-l-cyan-500",
-      status === "pending" && "border-l-4 border-l-yellow-500",
+      "group relative overflow-hidden rounded-2xl bg-card p-4 sm:p-5 border border-border/60 shadow-xs",
+      "transition-[box-shadow,border-color] duration-base ease-standard hover:shadow-sm",
       className
     )}>
       <div className="flex items-start gap-4">
         <div className={cn(
-          "flex h-14 w-14 items-center justify-center rounded-xl p-2 overflow-hidden",
+          "flex h-12 w-12 shrink-0 items-center justify-center rounded-xl p-2 overflow-hidden",
           hasRealLogo ? (brand?.color || "bg-surface-3")
             : integrationType === "whatsapp" ? "bg-green-500/10"
             : integrationType === "chatwoot" ? "bg-orange-500/10"

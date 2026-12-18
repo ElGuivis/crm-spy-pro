@@ -61,7 +61,7 @@ export function TopProductsCard({ products, isLoading, period = 'month' }: TopPr
                   <p className="text-sm font-medium truncate">{product.name}</p>
                   <p className="text-xs text-muted-foreground">{product.quantity} vendidos</p>
                 </div>
-                <div className="text-sm font-semibold text-green-600">
+                <div className="text-sm font-semibold tabular-nums text-primary">
                   {formatCurrency(product.revenue)}
                 </div>
               </div>

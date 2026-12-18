@@ -46,9 +46,9 @@ function PlanOption({ plan, isActive }: PlanOptionProps) {
   return (
     <div
       className={cn(
-        "w-full flex items-center justify-between p-3 rounded-lg border transition-all text-left",
+        "w-full flex items-center justify-between p-3 rounded-lg border text-left",
         isActive 
-          ? "border-primary bg-primary/10" 
+          ? "border-primary/40 bg-accent" 
           : "border-border/50 bg-muted/30"
       )}
     >
@@ -60,7 +60,7 @@ function PlanOption({ plan, isActive }: PlanOptionProps) {
         <div>
           <p className={cn(
             "font-medium",
-            isActive ? "text-primary" : "text-foreground"
+            isActive ? "text-accent-foreground" : "text-foreground"
           )}>
             {plan.name}
           </p>
@@ -70,10 +70,10 @@ function PlanOption({ plan, isActive }: PlanOptionProps) {
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <span className="text-sm font-semibold text-foreground">
-          R$ {plan.price.toFixed(2)}
+        <span className="text-sm font-semibold tabular-nums text-foreground">
+          {plan.price.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
         </span>
-        {isActive && <Check className="h-4 w-4 text-primary" />}
+        {isActive && <Check className="h-4 w-4 text-primary" aria-label="Plano atual" />}
       </div>
     </div>
   );

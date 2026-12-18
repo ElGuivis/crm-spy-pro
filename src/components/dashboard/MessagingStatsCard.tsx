@@ -11,36 +11,32 @@ export function MessagingStatsCard({ sent, received, isLoading }: MessagingStats
   if (isLoading || (sent === 0 && received === 0)) return null;
 
   const total = sent + received;
+  const items = [
+    { label: "Enviadas", value: sent, icon: ArrowUpRight, tone: "text-primary" },
+    { label: "Recebidas", value: received, icon: ArrowDownLeft, tone: "text-info" },
+    { label: "Total", value: total, icon: null, tone: "" },
+  ];
 
   return (
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-base font-semibold flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-primary" />
-          Mensagens (30 dias)
+          <MessageSquare className="h-4 w-4 text-primary" aria-hidden="true" />
+          Mensagens nos últimos 30 dias
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="grid grid-cols-3 gap-4 text-center">
-          <div>
-            <div className="flex items-center justify-center gap-1 mb-1">
-              <ArrowUpRight className="h-3 w-3 text-primary" />
+        <dl className="grid grid-cols-3 gap-4">
+          {items.map(({ label, value, icon: Icon, tone }) => (
+            <div key={label} className="flex flex-col-reverse">
+              <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+                {Icon && <Icon className={`h-3.5 w-3.5 ${tone}`} aria-hidden="true" />}
+                {label}
+              </dt>
+              <dd className="text-2xl font-bold tabular-nums text-foreground">{value.toLocaleString("pt-BR")}</dd>
             </div>
-            <p className="text-2xl font-bold text-foreground">{sent.toLocaleString('pt-BR')}</p>
-            <p className="text-xs text-muted-foreground">Enviadas</p>
-          </div>
-          <div>
-            <div className="flex items-center justify-center gap-1 mb-1">
-              <ArrowDownLeft className="h-3 w-3 text-blue-500" />
-            </div>
-            <p className="text-2xl font-bold text-foreground">{received.toLocaleString('pt-BR')}</p>
-            <p className="text-xs text-muted-foreground">Recebidas</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold text-foreground mt-4">{total.toLocaleString('pt-BR')}</p>
-            <p className="text-xs text-muted-foreground">Total</p>
-          </div>
-        </div>
+          ))}
+        </dl>
       </CardContent>
     </Card>
   );
