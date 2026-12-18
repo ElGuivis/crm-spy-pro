@@ -30,13 +30,13 @@ export default function EtiquetasEnvio() {
   const [view, setView] = useState<View>('todo');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [includeDace, setIncludeDace] = useState(true);
   const [progress, setProgress] = useState<PrintProgress | null>(null);
   const [result, setResult] = useState<PrintResult | null>(null);
   const urlRef = useRef<string | null>(null);
 
   const labels = useMemo(() => data?.labels ?? [], [data]);
   const failedSources = (data?.sources ?? []).filter((s) => !s.ok);
+  const cutSources = (data?.sources ?? []).filter((s) => s.ok && s.warning);
   const counts = useMemo(() => ({
     todo: labels.filter((l) => !l.printedAt).length,
     printed: labels.filter((l) => !!l.printedAt).length,
@@ -80,7 +80,7 @@ export default function EtiquetasEnvio() {
     if (win) { win.document.title = 'Preparando as etiquetas…'; win.document.body?.append('Preparando as etiquetas…'); }
     setProgress({ phase: 'download', done: 0, total: chosen.length });
     try {
-      const out = await buildLabelsPdf(chosen, { includeDace, onProgress: setProgress });
+      const out = await buildLabelsPdf(chosen, { onProgress: setProgress });
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
       const url = out.blob ? URL.createObjectURL(out.blob) : null;
       urlRef.current = url;
@@ -95,7 +95,12 @@ export default function EtiquetasEnvio() {
           for (const l of out.printed) next.delete(labelKey(l));
           return next;
         });
-        await markLabelsPrinted(out.printed).catch((): void => undefined); // só a marca de "impressa"; o arquivo já está pronto
+        // só a marca de "impressa": o arquivo já está pronto, mas sem a marca elas continuam em "Para imprimir"
+        await markLabelsPrinted(out.printed).catch(() => toast({
+          title: 'Arquivo pronto, mas não deu para marcar como impressas',
+          description: 'Elas continuam em "Para imprimir". Confira antes de imprimir de novo.',
+          variant: 'destructive',
+        }));
         await queryClient.invalidateQueries({ queryKey: ['shipping-labels'] });
       }
     } catch (e) {
@@ -116,8 +121,8 @@ export default function EtiquetasEnvio() {
           <div>
             <h1 className="text-3xl font-bold">Imprimir etiquetas</h1>
             <p className="max-w-[62ch] text-muted-foreground">
-              Etiquetas pagas do Enviali e do Melhor Envio que ainda não foram postadas. Cada pedido sai em folhas 10×15:
-              a etiqueta e, logo depois, a DACE.
+              Etiquetas pagas do Enviali e do Melhor Envio que ainda não foram postadas. Cada pedido sai numa folha 10×15:
+              a etiqueta em cima e a DACE embaixo.
             </p>
           </div>
         </div>
@@ -130,6 +135,12 @@ export default function EtiquetasEnvio() {
         <Alert key={s.integrationId} variant="destructive">
           <AlertTriangle className="h-4 w-4" />
           <AlertDescription><b>{s.name}</b>: {s.error ?? 'não respondeu'}. As etiquetas dessa conta não aparecem até isso ser resolvido.</AlertDescription>
+        </Alert>
+      ))}
+      {cutSources.map((s) => (
+        <Alert key={s.integrationId}>
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription><b>{s.name}</b>: {s.warning}</AlertDescription>
         </Alert>
       ))}
 
@@ -171,7 +182,6 @@ export default function EtiquetasEnvio() {
       {chosen.length > 0 && (
         <PrintBar
           orders={chosen.length} sheets={sheets} daceOrders={daceOrders}
-          includeDace={includeDace} onIncludeDaceChange={setIncludeDace}
           onPrint={handlePrint} onClear={() => setSelected(new Set())} progress={progress}
         />
       )}

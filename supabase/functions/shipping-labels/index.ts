@@ -81,8 +81,8 @@ async function listAll(supabase: SupabaseClient, tenantId: string, log: ReturnTy
     const name = integ.name ?? (provider === "enviali" ? "Loja Integrada" : "Melhor Envio");
     try {
       const found = provider === "enviali" ? await listEnviali(integ) : await listMelhorEnvio(supabase, tenantId, integ);
-      labels.push(...found);
-      sources.push({ provider, integrationId: integ.id, name, ok: true });
+      labels.push(...found.labels);
+      sources.push({ provider, integrationId: integ.id, name, ok: true, warning: found.warning });
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       log.warn(`[LABELS] lista ${provider} ${integ.id}: ${error}`);

@@ -39,9 +39,9 @@ export function parseEnvialiDace(pages: PdfTextItem[][]): DaceData | null {
   if (Number(key.slice(25, 34)) !== Number(number) || Number(key.slice(22, 25)) !== Number(series)) return null;
 
   const dateRe = /\d{2}[-/.]\d{2}[-/.]\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?/;
-  const issuedAt = valueBelow(lines, "DATA DE EMISSAO", 0, iRem).match(dateRe)?.[0] ?? headerText.match(dateRe)?.[0] ?? "";
-  const protocol = (valueBelow(lines, "PROTOCOLO DE AUTORIZACAO", 0, iRem).match(/\b\d{15,16}\b/)
-    ?? headerText.replace(KEY_RE, " ").match(/\b\d{15,16}\b/))?.[0] ?? "";
+  // só o valor logo abaixo do rótulo: sem ele, a DACE oficial vai na folha seguinte (palpite no cabeçalho poderia pegar outro número)
+  const issuedAt = valueBelow(lines, "DATA DE EMISSAO", 0, iRem).match(dateRe)?.[0] ?? "";
+  const protocol = valueBelow(lines, "PROTOCOLO DE AUTORIZACAO", 0, iRem).match(/\b\d{15,16}\b/)?.[0] ?? "";
   let transport = valueBelow(lines, "MODALIDADE DO TRANSPORTE", 0, iRem);
   if (!/^\d\s*-\s*\S/.test(transport)) transport = headerText.match(/\b0\s*-\s*Correios\b/i)?.[0] ?? "";
   if (!issuedAt || !/^\d{15,16}$/.test(protocol) || !transport) return null;

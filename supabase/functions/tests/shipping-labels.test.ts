@@ -71,6 +71,11 @@ Deno.test("validações: id por plataforma, PDF, link do ME e erro do Enviali", 
   assert(!isAllowedMeFileUrl("http://me-0047-prod.s3.amazonaws.com/pdf/a.pdf"));
   assert(!isAllowedMeFileUrl("https://169.254.169.254/latest"));
   assert(!isAllowedMeFileUrl("https://evil.com/amazonaws.com"));
+  assert(isAllowedMeFileUrl("https://bucket.s3.sa-east-1.amazonaws.com/a.pdf"));
+  assert(isAllowedMeFileUrl("https://s3-sa-east-1.amazonaws.com/bucket/a.pdf"));
+  assert(!isAllowedMeFileUrl("https://abc.execute-api.us-east-1.amazonaws.com/x"));
+  assert(!isAllowedMeFileUrl("https://ec2-1-2-3-4.compute-1.amazonaws.com/x"));
+  assert(!isAllowedMeFileUrl("https://me-0047-prod.s3.amazonaws.com:8443/a.pdf"));
   assert(envialiErrorMessage(400, '{"title":"InvalidPostageStatus","code":3}').includes("já foi postada"));
   assert(envialiErrorMessage(400, '{"title":"PostageExpired"}').includes("venceu"));
   assert(envialiErrorMessage(500, "boom").includes("500"));

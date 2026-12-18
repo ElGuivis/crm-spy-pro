@@ -34,6 +34,8 @@ export interface LabelSource {
   name: string;
   ok: boolean;
   error?: string;
+  /** lista veio cortada (há mais etiquetas do que as mostradas) */
+  warning?: string;
 }
 
 export const PROVIDER_NAME: Record<LabelProvider, string> = { enviali: 'Enviali', melhor_envio: 'Melhor Envio' };

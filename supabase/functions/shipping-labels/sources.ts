@@ -16,7 +16,10 @@ const ME_API = Deno.env.get("MELHOR_ENVIO_ENVIRONMENT") === "sandbox"
 const ME_UA = "CRM SpyPro (suporte@spypro.com.br)";
 const MAX_PDF_BYTES = 8 * 1024 * 1024;
 
-export interface SourceStatus { provider: ReadyLabel["provider"]; integrationId: string; name: string; ok: boolean; error?: string }
+export interface SourceStatus { provider: ReadyLabel["provider"]; integrationId: string; name: string; ok: boolean; error?: string; warning?: string }
+export interface SourceList { labels: ReadyLabel[]; warning?: string }
+const PAGE = 100;
+const ME_MAX_PAGES = 5;
 export type FileKind = "label" | "dace";
 export class LabelFileError extends Error {
   constructor(message: string, readonly status = 502) { super(message); }
@@ -37,36 +40,44 @@ const envialiHeaders = (apiKey: string | null) => ({
   Accept: "application/json, application/pdf",
 });
 
-export async function listEnviali(integ: IntegrationRow): Promise<ReadyLabel[]> {
-  const res = await fetch(`${LI_BASE}/enviali/v2/postage?status=billed&limit=100`, {
+export async function listEnviali(integ: IntegrationRow): Promise<SourceList> {
+  const res = await fetch(`${LI_BASE}/enviali/v2/postage?status=billed&limit=${PAGE}`, {
     headers: envialiHeaders(integ.api_key), signal: AbortSignal.timeout(20_000),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(envialiErrorMessage(res.status, text));
   const arr: unknown = JSON.parse(text);
   if (!Array.isArray(arr)) throw new Error("O Enviali respondeu num formato inesperado");
-  return arr.map((x) => mapEnvialiPostage(x, integ.id, integ.name ?? "Loja Integrada")).filter((x): x is ReadyLabel => !!x);
+  const labels = arr.map((x) => mapEnvialiPostage(x, integ.id, integ.name ?? "Loja Integrada")).filter((x): x is ReadyLabel => !!x);
+  // a API não pagina: com a página cheia pode haver mais etiquetas que não apareceram
+  return { labels, warning: arr.length >= PAGE ? `Mostrando só ${PAGE} etiquetas: imprima e poste estas para ver as demais.` : undefined };
 }
 
-export async function listMelhorEnvio(supabase: SupabaseClient, tenantId: string, integ: IntegrationRow): Promise<ReadyLabel[]> {
+export async function listMelhorEnvio(supabase: SupabaseClient, tenantId: string, integ: IntegrationRow): Promise<SourceList> {
   const tok = await ensureFreshMeToken(supabase, tenantId);
   if ("error" in tok) throw new Error(tok.error);
   const out = new Map<string, ReadyLabel>();
+  let cut = false;
   for (const status of ME_PRINTABLE_STATUSES) {
-    const res = await fetch(`${ME_API}/me/orders?status=${status}&limit=100`, {
-      headers: { Authorization: `Bearer ${tok.accessToken}`, Accept: "application/json", "User-Agent": ME_UA },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (res.status === 204) continue; // nenhum pedido nesse status
-    const text = await res.text();
-    if (!res.ok) throw new Error(`O Melhor Envio recusou a lista (erro ${res.status})`);
-    const body = JSON.parse(text) as { data?: unknown[] };
-    for (const raw of body.data ?? []) {
-      const l = mapMeOrder(raw, integ.id, integ.name ?? "Melhor Envio");
-      if (l) out.set(l.id, l);
+    for (let page = 1; page <= ME_MAX_PAGES; page++) {
+      const res = await fetch(`${ME_API}/me/orders?status=${status}&limit=${PAGE}&page=${page}`, {
+        headers: { Authorization: `Bearer ${tok.accessToken}`, Accept: "application/json", "User-Agent": ME_UA },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (res.status === 204) break; // nenhum pedido nesse status
+      const text = await res.text();
+      if (!res.ok) throw new Error(`O Melhor Envio recusou a lista (erro ${res.status})`);
+      const body = JSON.parse(text) as { data?: unknown[]; current_page?: number; last_page?: number };
+      for (const raw of body.data ?? []) {
+        const l = mapMeOrder(raw, integ.id, integ.name ?? "Melhor Envio");
+        if (l) out.set(l.id, l);
+      }
+      const last = Number(body.last_page ?? 1);
+      if (!(last > page)) break;
+      if (page === ME_MAX_PAGES) cut = true;
     }
   }
-  return [...out.values()];
+  return { labels: [...out.values()], warning: cut ? "Lista muito grande: mostrando só parte das etiquetas." : undefined };
 }
 
 async function readPdf(res: Response, fail: (status: number, body: string) => string): Promise<Uint8Array> {
@@ -106,6 +117,21 @@ export async function melhorEnvioFile(supabase: SupabaseClient, tenantId: string
     link = Array.isArray(parsed) ? parsed[0] : (parsed as { url?: unknown })?.url;
   } catch { link = null; }
   if (typeof link !== "string" || !isAllowedMeFileUrl(link)) throw new LabelFileError("O Melhor Envio não devolveu o link do arquivo");
-  const file = await fetch(link, { signal: AbortSignal.timeout(30_000) });
+  const file = await fetchAllowedMeFile(link);
   return readPdf(file, (s) => `Não deu para baixar o arquivo do Melhor Envio (erro ${s})`);
+}
+
+/** Baixa o link do ME conferindo cada redirecionamento (o fetch seguiria para qualquer endereço) */
+async function fetchAllowedMeFile(link: string): Promise<Response> {
+  let url = link;
+  for (let hop = 0; hop < 3; hop++) {
+    const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    if (res.status < 300 || res.status >= 400) return res;
+    await res.body?.cancel();
+    const next = res.headers.get("location");
+    const target = next ? new URL(next, url).toString() : null;
+    if (!target || !isAllowedMeFileUrl(target)) throw new LabelFileError("O Melhor Envio mandou o arquivo para um endereço não esperado");
+    url = target;
+  }
+  throw new LabelFileError("O Melhor Envio redirecionou o arquivo demais");
 }

@@ -128,13 +128,16 @@ export function looksLikePdf(bytes: Uint8Array): boolean {
   return bytes.length > 8 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
 }
 
-/** Link do arquivo do Melhor Envio: só https em hosts do próprio ME / S3 da Amazon (anti-SSRF) */
+/** Bucket do S3 (bucket.s3.amazonaws.com, bucket.s3.sa-east-1.amazonaws.com, s3-sa-east-1...); não aceita outros serviços da AWS */
+const S3_HOST_RE = /^([a-z0-9][a-z0-9.-]*\.)?s3([.-][a-z0-9-]+)?\.amazonaws\.com$/;
+
+/** Link do arquivo do Melhor Envio: só https em hosts do próprio ME / S3 da Amazon, porta padrão (anti-SSRF) */
 export function isAllowedMeFileUrl(url: string): boolean {
   try {
     const u = new URL(url);
-    if (u.protocol !== "https:") return false;
+    if (u.protocol !== "https:" || u.port || u.username || u.password) return false;
     const h = u.hostname.toLowerCase();
-    return h.endsWith(".amazonaws.com") || h === "melhorenvio.com.br" || h.endsWith(".melhorenvio.com.br");
+    return S3_HOST_RE.test(h) || h === "melhorenvio.com.br" || h.endsWith(".melhorenvio.com.br");
   } catch {
     return false;
   }

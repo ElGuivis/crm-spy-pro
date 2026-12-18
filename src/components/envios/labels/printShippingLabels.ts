@@ -1,6 +1,7 @@
 // Monta o arquivo de impressão: uma folha 10x15 por pedido, com a etiqueta em cima e a DACE resumida embaixo.
 // O PDF é montado no navegador: o servidor só repassa os arquivos (e, no Melhor Envio, os dados da DC-e).
 // A DACE do Melhor Envio vem pronta em `label.dace`; a do Enviali é lida do PDF oficial.
+// Envio com DC-e SEMPRE leva a DACE (é obrigatória por fora do pacote): não há opção de imprimir só a etiqueta.
 import { fetchLabelFile, labelKey, type ReadyLabel } from './useShippingLabels';
 
 export const MAX_LABELS_PER_PRINT = 60;
@@ -20,7 +21,7 @@ const describe = (l: ReadyLabel) => (l.orderNumber ? `pedido ${l.orderNumber}` :
 
 export async function buildLabelsPdf(
   labels: ReadyLabel[],
-  opts: { includeDace: boolean; onProgress?: (p: PrintProgress) => void },
+  opts: { onProgress?: (p: PrintProgress) => void } = {},
 ): Promise<PrintOutcome> {
   const queue = labels.slice(0, MAX_LABELS_PER_PRINT);
   const files = new Map<string, { label: ArrayBuffer; dace: ArrayBuffer | null }>();
@@ -34,7 +35,7 @@ export async function buildLabelsPdf(
       const l = queue[next++];
       try {
         // PDF da DACE: o do Enviali para ler os campos; o do ME só quando o servidor não montou os dados
-        const wantDaceFile = opts.includeDace && l.needsDace && !l.dace;
+        const wantDaceFile = l.needsDace && !l.dace;
         const [label, dace] = await Promise.all([
           fetchLabelFile(l, 'label'),
           wantDaceFile ? fetchLabelFile(l, 'dace') : Promise.resolve(null),
@@ -56,7 +57,7 @@ export async function buildLabelsPdf(
   const { composeLabelsPdf } = await import('@/lib/shipping-labels/compose');
   const result = await composeLabelsPdf(ready.map((l) => {
     const f = files.get(labelKey(l))!;
-    const daceData = opts.includeDace && l.needsDace ? l.dace : null;
+    const daceData = l.needsDace ? l.dace : null;
     return { key: labelKey(l), label: f.label, dace: f.dace, daceFormat: l.daceFormat, daceData };
   }));
 

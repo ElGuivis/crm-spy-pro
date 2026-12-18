@@ -1,15 +1,11 @@
 import { Printer, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
 import type { PrintProgress } from './printShippingLabels';
 
 interface PrintBarProps {
   orders: number;
   sheets: number;
   daceOrders: number;
-  includeDace: boolean;
-  onIncludeDaceChange: (v: boolean) => void;
   onPrint: () => void;
   onClear: () => void;
   progress: PrintProgress | null;
@@ -37,7 +33,7 @@ function SheetGlyphs({ orders, withDace }: { orders: number; withDace: boolean }
   );
 }
 
-export function PrintBar({ orders, sheets, daceOrders, includeDace, onIncludeDaceChange, onPrint, onClear, progress }: PrintBarProps) {
+export function PrintBar({ orders, sheets, daceOrders, onPrint, onClear, progress }: PrintBarProps) {
   const busy = progress !== null;
   const status = !progress ? null
     : progress.phase === 'download' ? `Baixando ${progress.done} de ${progress.total}…`
@@ -47,19 +43,15 @@ export function PrintBar({ orders, sheets, daceOrders, includeDace, onIncludeDac
     <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background px-4 py-3 shadow-[0_-6px_16px_-10px_rgb(0_0_0/0.35)] md:-mx-6 md:px-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
         <div className="flex min-w-0 flex-1 items-center gap-4">
-          <SheetGlyphs orders={orders} withDace={includeDace && daceOrders > 0} />
+          <SheetGlyphs orders={orders} withDace={daceOrders > 0} />
           <div className="min-w-0">
             <p className="font-medium">
               {orders} {orders === 1 ? 'pedido' : 'pedidos'} · {sheets} {sheets === 1 ? 'folha' : 'folhas'} 10×15
             </p>
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              {status ?? (includeDace && daceOrders > 0 ? 'Etiqueta em cima e DACE embaixo, na mesma folha' : 'Só as etiquetas')}
+              {status ?? (daceOrders > 0 ? 'Etiqueta em cima e DACE embaixo, na mesma folha' : 'Só as etiquetas: estes envios têm nota fiscal, sem DACE')}
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Switch id="include-dace" checked={includeDace} onCheckedChange={onIncludeDaceChange} disabled={busy || daceOrders === 0} />
-          <Label htmlFor="include-dace" className="text-sm">Incluir a DACE</Label>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" onClick={onClear} disabled={busy}>Limpar</Button>
