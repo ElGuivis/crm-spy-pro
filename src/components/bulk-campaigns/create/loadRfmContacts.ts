@@ -14,6 +14,8 @@ export interface RfmContactsResult {
   skippedHistoric: number;
   /** Público inteiro é da base histórica: nada foi carregado. */
   historicOnly: boolean;
+  /** Público maior que o limite de uma campanha: quantos membros ficaram de fora (0 = nenhum). */
+  leftOut: number;
 }
 
 function isHistoricAudience(rules: unknown): boolean {
@@ -24,7 +26,7 @@ export async function loadRfmContacts(audienceId: string, tenantId: string): Pro
   const { data: audience, error: audError } = await supabase
     .from("rfm_audiences").select("rules").eq("id", audienceId).eq("tenant_id", tenantId).maybeSingle();
   if (audError) throw audError;
-  if (isHistoricAudience(audience?.rules)) return { contacts: [], skippedHistoric: 0, historicOnly: true };
+  if (isHistoricAudience(audience?.rules)) return { contacts: [], skippedHistoric: 0, historicOnly: true, leftOut: 0 };
 
   const snapshotIds: string[] = [];
   for (let from = 0; from < MAX_MEMBERS; from += PAGE) {
@@ -35,6 +37,12 @@ export async function loadRfmContacts(audienceId: string, tenantId: string): Pro
     if (error) throw error;
     snapshotIds.push(...(data ?? []).map((m) => m.snapshot_id));
     if (!data || data.length < PAGE) break;
+  }
+  let leftOut = 0;
+  if (snapshotIds.length >= MAX_MEMBERS) {
+    const { count } = await supabase.from("rfm_audience_members").select("snapshot_id", { count: "exact", head: true })
+      .eq("audience_id", audienceId).eq("tenant_id", tenantId);
+    leftOut = Math.max(0, (count ?? 0) - snapshotIds.length);
   }
 
   const contacts: ContactRow[] = [];
@@ -57,5 +65,5 @@ export async function loadRfmContacts(audienceId: string, tenantId: string): Pro
       contacts.push({ name, phone, variables: { nome: name, primeiro_nome: name.split(/\s+/)[0] || "", email: s.customer_email || "", total_compras: String(s.revenue_total || 0) } });
     }
   }
-  return { contacts, skippedHistoric, historicOnly: false };
+  return { contacts, skippedHistoric, historicOnly: false, leftOut };
 }

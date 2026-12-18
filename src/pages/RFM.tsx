@@ -45,7 +45,8 @@ const RFMPage = () => {
   // Bling aparece como 'bling' (atual) ou 'bling_v3' (antigo); o resto é Loja Integrada
   const sourceType: RFMSourceType = integration?.type === 'bling' || integration?.type === 'bling_v3' ? 'bling' : 'loja_integrada';
 
-  return <RFMDashboard integrationId={integrationId} sourceType={sourceType} integrationName={integration?.name || ''} />;
+  // key: trocar de loja zera filtros, página e quadrado escolhidos (senão ficavam os da loja anterior)
+  return <RFMDashboard key={integrationId} integrationId={integrationId} sourceType={sourceType} integrationName={integration?.name || ''} />;
 };
 
 export default RFMPage;

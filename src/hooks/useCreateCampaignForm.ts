@@ -130,7 +130,12 @@ export function useCreateCampaignForm({ onCreated, onOpenChange, open = false, i
         return;
       }
       const skipped = result.skippedHistoric > 0 ? ` ${result.skippedHistoric} da base histórica ficaram de fora (só e-mail).` : "";
-      toast({ title: `${result.contacts.length} contatos carregados da audiência RFM`, description: skipped || undefined });
+      const cut = result.leftOut > 0 ? ` O público passa do limite de 5.000: ${result.leftOut} pessoas ficaram de fora desta campanha.` : "";
+      toast({
+        title: `${result.contacts.length} contatos carregados da audiência RFM`,
+        description: (cut + skipped).trim() || undefined,
+        variant: cut ? "destructive" : undefined,
+      });
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : "Erro desconhecido";
       toast({ title: "Erro ao carregar contatos", description: message, variant: "destructive" });

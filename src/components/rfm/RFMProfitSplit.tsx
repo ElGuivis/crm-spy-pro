@@ -65,7 +65,9 @@ export function RFMProfitSplit({ overview }: { overview: RFMOverview }) {
     };
   });
   const withCustomers = rows.filter((r) => r.customers > 0);
-  const best = [...withCustomers].sort((a, b) => (marginPct(b.profit, b.revenue) ?? -1e9) - (marginPct(a.profit, a.revenue) ?? -1e9))[0];
+  // grupo sem receita não tem margem (sairia "0,0%" como se fosse a maior)
+  const best = withCustomers.filter((r) => marginPct(r.profit, r.revenue) != null)
+    .sort((a, b) => (marginPct(b.profit, b.revenue) ?? 0) - (marginPct(a.profit, a.revenue) ?? 0))[0];
   const biggest = [...withCustomers].sort((a, b) => b.profit - a.profit)[0];
   const margin = marginPct(p.active, overview.totals.revenue_active);
   const gaps = profitGaps(p);
