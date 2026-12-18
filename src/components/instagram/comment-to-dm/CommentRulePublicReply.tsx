@@ -32,7 +32,7 @@ export function CommentRulePublicReply({
             <Input
               value={newVariant}
               onChange={(e) => onNewVariantChange(e.target.value)}
-              placeholder="Ex: Enviamos no seu DM! 🚀"
+              placeholder="Ex: Enviamos no seu DM!"
               onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), onAddVariant())}
               className="text-sm"
             />

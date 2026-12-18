@@ -68,15 +68,6 @@ export const DEFAULT_MESSAGES: Record<string, string> = {
 export const STORE_TYPES = ["loja_integrada", "nuvemshop", "shopify", "woocommerce", "bling"];
 export const WHATSAPP_TYPES = ["evolution_whatsapp", "whatsapp_api", "z_api"];
 
-export const getStoreIntegrationIcon = (type: string): string => {
-  const map: Record<string, string> = { loja_integrada: "🛒", nuvemshop: "☁️", shopify: "🛍️", woocommerce: "🔮", bling: "📊" };
-  return map[type] || "🏪";
-};
-
-export const getWhatsAppIntegrationIcon = (type: string): string => {
-  const map: Record<string, string> = { evolution_whatsapp: "📱", whatsapp_api: "💬", z_api: "🔌" };
-  return map[type] || "📲";
-};
 
 export function minutesToDelayConfig(totalMinutes: number): { value: number; unit: DelayUnit } {
   if (totalMinutes <= 0) return { value: 0, unit: "minutes" };

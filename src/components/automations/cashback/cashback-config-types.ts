@@ -127,25 +127,6 @@ export const defaultConfig: CashbackConfig = {
 export const STORE_TYPES = ['loja_integrada', 'nuvemshop', 'shopify', 'woocommerce'];
 export const WHATSAPP_TYPES = ['evolution_whatsapp', 'whatsapp_api', 'z_api'];
 
-export const getStoreIntegrationIcon = (type: string): string => {
-  switch (type) {
-    case 'loja_integrada': return '🛒';
-    case 'nuvemshop': return '☁️';
-    case 'shopify': return '🛍️';
-    case 'woocommerce': return '🔮';
-    default: return '🏪';
-  }
-};
-
-export const getWhatsAppIntegrationIcon = (type: string): string => {
-  switch (type) {
-    case 'evolution_whatsapp': return '📱';
-    case 'whatsapp_api': return '💬';
-    case 'z_api': return '🔌';
-    default: return '📲';
-  }
-};
-
 /** Replaces placeholders with example values for preview */
 export const previewMessage = (template: string, discountPercent: number, durationDays: number): string => {
   return template

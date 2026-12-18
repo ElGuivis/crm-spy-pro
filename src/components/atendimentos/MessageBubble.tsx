@@ -23,6 +23,10 @@ function StatusIcon({ status }: { status: string }) {
   }
 }
 
+// Avisos do sistema e notas gravados com emoji no começo (versões antigas e funções do servidor): a interface não usa emoji
+const LEADING_EMOJI = /^(?:\p{Extended_Pictographic}|\uFE0F|\u200D|\s)+/u;
+const withoutLeadingEmoji = (text: string) => text.replace(LEADING_EMOJI, "");
+
 export function MessageBubble({ message }: MessageBubbleProps) {
   // Use sender_type as fallback for legacy messages where direction defaults to 'inbound'
   const isOutbound = message.direction === 'outbound' || 
@@ -38,7 +42,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     return (
       <div className="flex justify-center my-2">
         <span className="max-w-[90%] text-center text-xs text-muted-foreground bg-muted px-3 py-1 rounded-2xl whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {message.content}
+          {withoutLeadingEmoji(message.content ?? "")}
         </span>
       </div>
     );
@@ -49,10 +53,10 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       <div className="flex justify-end my-1">
         <div className="max-w-[75%] rounded-lg px-3 py-2 bg-yellow-100 dark:bg-yellow-900/30 border border-yellow-300 dark:border-yellow-700">
           <div className="flex items-center gap-1 mb-0.5">
-            <StickyNote className="h-3 w-3 text-yellow-600 dark:text-yellow-400" />
+            <StickyNote className="h-3 w-3 text-yellow-700 dark:text-yellow-400" aria-hidden="true" />
             <span className="text-xs font-medium text-yellow-700 dark:text-yellow-400">Nota interna</span>
           </div>
-          <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{message.content}</p>
+          <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{withoutLeadingEmoji(message.content ?? "")}</p>
           <span className="text-xs text-muted-foreground mt-1 block text-right">{time}</span>
         </div>
       </div>

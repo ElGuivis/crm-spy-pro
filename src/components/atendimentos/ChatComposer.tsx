@@ -282,7 +282,7 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
           size="icon"
           onClick={handleSend}
           disabled={disabled || (!text.trim() && !attachment) || sendAttachment.isPending}
-          className={cn("shrink-0 h-11 w-11 md:h-9 md:w-9 transition-all", (text.trim() || attachment) && "shadow-sm")}
+          className={cn("shrink-0 h-11 w-11 md:h-9 md:w-9", (text.trim() || attachment) && "shadow-sm")}
           aria-label={attachment ? "Enviar anexo" : "Enviar mensagem"}
         >
           <Send className="h-4 w-4" />

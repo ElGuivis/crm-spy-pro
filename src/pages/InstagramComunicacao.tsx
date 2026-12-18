@@ -189,7 +189,7 @@ export default function InstagramComunicacao() {
             onDelete={deleteRule}
             showFirstOnly
             defaultFirstOnly
-            messagePlaceholder="Ex: Olá! Obrigado por entrar em contato 🎉 Como posso ajudar?"
+            messagePlaceholder="Ex: Olá! Obrigado por entrar em contato. Como posso ajudar?"
           />
         </TabsContent>
 
@@ -203,7 +203,7 @@ export default function InstagramComunicacao() {
             onSave={upsertRule}
             onDelete={deleteRule}
             defaultFirstOnly={false}
-            messagePlaceholder="Ex: Obrigado por responder ao meu story! 💜"
+            messagePlaceholder="Ex: Obrigado por responder ao meu story!"
           />
         </TabsContent>
 
@@ -217,7 +217,7 @@ export default function InstagramComunicacao() {
             onSave={upsertRule}
             onDelete={deleteRule}
             defaultFirstOnly={false}
-            messagePlaceholder="Ex: Vi que você me mencionou! Obrigado pelo carinho 🙏"
+            messagePlaceholder="Ex: Vi que você me mencionou! Obrigado pelo carinho"
           />
         </TabsContent>
 

@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Bot, Loader2, Eye, EyeOff, ExternalLink, CheckCircle, AlertCircle } from "lucide-react";
+import { Bot, Loader2, Eye, EyeOff, ExternalLink, CheckCircle, AlertCircle, Lightbulb } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 
 import { createLogger } from '@/lib/logger';
@@ -35,7 +35,6 @@ const providerConfig: Record<AIProvider, {
   helpUrl: string;
   helpText: string;
   testEndpoint: string;
-  icon: string;
   freeInfo?: string;
 }> = {
   openai: {
@@ -45,7 +44,6 @@ const providerConfig: Record<AIProvider, {
     helpUrl: "https://platform.openai.com/api-keys",
     helpText: "Obtenha sua API key em platform.openai.com → API Keys",
     testEndpoint: "https://api.openai.com/v1/models",
-    icon: "🤖",
   },
   google: {
     name: "Google AI (Gemini)",
@@ -54,7 +52,6 @@ const providerConfig: Record<AIProvider, {
     helpUrl: "https://aistudio.google.com/apikey",
     helpText: "Obtenha sua API key em aistudio.google.com → Get API Key",
     testEndpoint: "https://generativelanguage.googleapis.com/v1beta/models",
-    icon: "🔮",
     freeInfo: "15 req/min grátis, 1M tokens/mês",
   },
   groq: {
@@ -64,7 +61,6 @@ const providerConfig: Record<AIProvider, {
     helpUrl: "https://console.groq.com/keys",
     helpText: "Obtenha sua API key gratuita em console.groq.com",
     testEndpoint: "https://api.groq.com/openai/v1/models",
-    icon: "⚡",
     freeInfo: "30 req/min grátis, 14.4K req/dia",
   },
   mistral: {
@@ -74,7 +70,6 @@ const providerConfig: Record<AIProvider, {
     helpUrl: "https://console.mistral.ai/api-keys",
     helpText: "Obtenha sua API key gratuita em console.mistral.ai",
     testEndpoint: "https://api.mistral.ai/v1/models",
-    icon: "🌊",
     freeInfo: "1 req/seg grátis, modelos open-source",
   },
 };
@@ -294,13 +289,13 @@ export function AIProviderIntegrationDialog({
 
           {/* Info box */}
           <div className="bg-muted/50 rounded-lg p-4 text-sm space-y-2">
-            <p className="font-medium">💡 Por que usar sua própria API key?</p>
+            <p className="flex items-center gap-1.5 font-medium"><Lightbulb className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Por que usar sua própria API key?</p>
             <ul className="list-disc list-inside text-muted-foreground space-y-1">
               <li>Controle total sobre seus custos de IA</li>
               <li>Sem limites da plataforma</li>
               {config.freeInfo && (
                 <li className="text-green-600 dark:text-green-400">
-                  🎁 Tier gratuito: {config.freeInfo}
+                  Plano gratuito: {config.freeInfo}
                 </li>
               )}
             </ul>

@@ -83,7 +83,7 @@ export function PinnedNotes({ conversationId }: PinnedNotesProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-muted-foreground uppercase flex items-center gap-1">
+        <h4 className="text-xs font-medium text-muted-foreground flex items-center gap-1">
           <Pin className="h-3 w-3" />
           Notas internas
         </h4>

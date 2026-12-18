@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Package } from "lucide-react";
+import { Package, Trophy } from "lucide-react";
 
 interface TopProduct {
   name: string;
@@ -42,7 +42,7 @@ export function TopProductsCard({ products, isLoading, period = 'month' }: TopPr
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base font-medium">🏆 Produtos Mais Vendidos {period === '30d' ? '(30 dias)' : ''}</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-base font-medium"><Trophy className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Produtos mais vendidos {period === '30d' ? '(30 dias)' : ''}</CardTitle>
       </CardHeader>
       <CardContent>
         {products.length === 0 ? (

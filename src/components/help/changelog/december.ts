@@ -3,6 +3,17 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.21.0',
+    date: '18 Dez 2026',
+    items: [
+      { type: 'improvement', text: 'Sem emojis na interface: títulos, avisos, listas de lojas e de números de WhatsApp e os exemplos dentro dos campos usam os mesmos ícones do menu, ou só texto. Avisos antigos dentro da conversa aparecem sem o emoji do começo' },
+      { type: 'improvement', text: 'Atendimentos: a pílula verde do filtro desliza até a aba escolhida e "Todos" vem primeiro, para a aba marcada aparecer ao abrir. A prioridade usa uma bolinha colorida e a conversa aberta fica em verde-claro' },
+      { type: 'improvement', text: 'Atendimentos: mensagem nova, enviada ou recebida, entra com uma animação curta. Ao abrir a conversa, as antigas já aparecem paradas' },
+      { type: 'improvement', text: 'No celular, os avisos aparecem no topo da tela e não cobrem mais o campo de digitar da conversa' },
+      { type: 'improvement', text: 'A busca mostra o atalho certo para o seu computador: Ctrl K no Windows, ⌘K no Mac' },
+    ],
+  },
+  {
     version: '4.20.0',
     date: '18 Dez 2026',
     items: [

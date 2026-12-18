@@ -44,10 +44,10 @@ export function ConversationCard({ conversation, isSelected, onClick }: Conversa
     <button
       onClick={onClick}
       className={cn(
-        "w-full text-left px-2.5 py-2 rounded-lg transition-all duration-150",
+        "w-full text-left px-2.5 py-2 rounded-lg touch-manipulation transition-[background-color,box-shadow,transform] duration-fast ease-standard active:duration-instant",
         isSelected
-          ? "bg-accent/80 shadow-sm"
-          : "hover:bg-muted/60 active:scale-[0.99]",
+          ? "bg-accent shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.12)]"
+          : "hover:bg-foreground/[0.04] active:scale-[0.99]",
         isHighPriority && !isSelected && "border-l-2 border-l-destructive"
       )}
     >
@@ -73,10 +73,7 @@ export function ConversationCard({ conversation, isSelected, onClick }: Conversa
         <div className="flex-1 min-w-0">
           {/* Name + time */}
           <div className="flex items-center justify-between gap-1">
-            <span className={cn(
-              "font-medium text-sm truncate min-w-0",
-              isSelected ? "text-foreground" : "text-foreground"
-            )}>{displayName}</span>
+            <span className="font-medium text-sm truncate min-w-0 text-foreground">{displayName}</span>
             {timeAgo && (
               <span className="text-[10px] text-muted-foreground whitespace-nowrap shrink-0">{timeAgo}</span>
             )}
@@ -90,20 +87,20 @@ export function ConversationCard({ conversation, isSelected, onClick }: Conversa
           {/* Status badges */}
           <div className="flex items-center gap-1 mt-1">
             {isBot && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                <Bot className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                <Bot className="h-2.5 w-2.5" aria-hidden="true" />
                 Bot
               </span>
             )}
             {isAI && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-violet-600 dark:text-violet-400 bg-violet-500/10 px-1.5 py-0.5 rounded">
-                <Brain className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-violet-700 dark:text-violet-400 bg-violet-500/10 px-1.5 py-0.5 rounded">
+                <Brain className="h-2.5 w-2.5" aria-hidden="true" />
                 IA
               </span>
             )}
             {isHandoff && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
-                <UserCheck className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                <UserCheck className="h-2.5 w-2.5" aria-hidden="true" />
                 Humano
               </span>
             )}
@@ -114,12 +111,12 @@ export function ConversationCard({ conversation, isSelected, onClick }: Conversa
             )}
             {isHighPriority && (
               <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-destructive bg-destructive/10 px-1.5 py-0.5 rounded">
-                <AlertCircle className="h-2.5 w-2.5" />
+                <AlertCircle className="h-2.5 w-2.5" aria-hidden="true" />
                 Alta
               </span>
             )}
             {SentimentIcon && (
-              <SentimentIcon className={cn("h-3 w-3 ml-auto", sentimentColor)} />
+              <SentimentIcon role="img" aria-label={sentiment === "positive" ? "Cliente satisfeito" : "Cliente insatisfeito"} className={cn("h-3 w-3 ml-auto", sentimentColor)} />
             )}
           </div>
         </div>

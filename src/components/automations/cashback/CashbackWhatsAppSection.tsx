@@ -10,7 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CashbackConfig, Integration, WHATSAPP_TYPES, MESSAGE_PLACEHOLDERS, getWhatsAppIntegrationIcon, previewMessage } from "./cashback-config-types";
+import { CashbackConfig, Integration, WHATSAPP_TYPES, MESSAGE_PLACEHOLDERS, previewMessage } from "./cashback-config-types";
+import { IntegrationTypeIcon } from "@/components/common/IntegrationTypeIcon";
+import { WhatsAppFallbackIcon } from "@/lib/integration-icons";
 
 interface CashbackWhatsAppSectionProps {
   config: CashbackConfig;
@@ -78,7 +80,7 @@ export function CashbackWhatsAppSection({
                 {whatsappIntegrations.map((integration) => (
                   <SelectItem key={integration.id} value={integration.id}>
                     <span className="flex items-center gap-2">
-                      <span>{getWhatsAppIntegrationIcon(integration.type)}</span>
+                      <IntegrationTypeIcon type={integration.type} fallback={WhatsAppFallbackIcon} />
                       <span>{integration.name}</span>
                       <span className="text-xs text-muted-foreground">({integration.type.replace(/_/g, ' ')})</span>
                       <span className={`text-xs ${integration.status === 'connected' ? 'text-green-600' : 'text-yellow-600'}`}>

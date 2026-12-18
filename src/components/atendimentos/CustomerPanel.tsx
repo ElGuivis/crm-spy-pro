@@ -210,7 +210,7 @@ export function CustomerPanel({ conversation, onClose, integrationId }: Customer
           <ScrollArea className="h-full">
             <div className="p-4 space-y-4">
               <div>
-                <h4 className="text-xs font-semibold text-muted-foreground uppercase mb-2">Tags</h4>
+                <h4 className="text-xs font-medium text-muted-foreground mb-2">Tags</h4>
                 <TagEditor conversationId={conversation.id} />
               </div>
               <Separator />
@@ -255,9 +255,9 @@ export function CustomerPanel({ conversation, onClose, integrationId }: Customer
               {isLoading ? (
                 <div className="space-y-2">
                   {Array.from({ length: 3 }).map((_, i) => (
-                    <div key={i} className="rounded-lg border p-2.5 animate-pulse space-y-1.5">
-                      <div className="h-3.5 w-20 rounded bg-muted shimmer" />
-                      <div className="h-3 w-32 rounded bg-muted shimmer" />
+                    <div key={i} className="rounded-lg border p-2.5 space-y-1.5">
+                      <div className="skeleton h-3.5 w-20 rounded" />
+                      <div className="skeleton h-3 w-32 rounded" />
                     </div>
                   ))}
                 </div>

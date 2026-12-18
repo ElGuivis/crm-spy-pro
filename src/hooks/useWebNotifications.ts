@@ -128,7 +128,7 @@ export function useWebNotifications() {
     const body = total
       ? `Pedido #${orderNumber} - ${customerName} - R$ ${total.toFixed(2)}`
       : `Pedido #${orderNumber} - ${customerName}`;
-    notify('new_order', '🛒 Novo pedido!', body, { link: '/sales' });
+    notify('new_order', 'Novo pedido', body, { link: '/sales' });
   }, [notify]);
 
   useEffect(() => restoreFavicon, []);

@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
-import { Repeat, Save, Loader2 } from "lucide-react";
+import { Repeat, Save, Loader2, Info } from "lucide-react";
 import { useReactivationConfig } from "@/hooks/useReactivationConfig";
 import { ReactivationBasicFields } from "./reactivation/ReactivationBasicFields";
 import { ReactivationStepsList } from "./reactivation/ReactivationStepsList";
@@ -50,7 +50,7 @@ export function ReactivationConfigDialog({ open, onOpenChange, editingId, onSave
           />
 
           <div className="p-3 rounded-lg bg-violet-500/10 border border-violet-500/20 text-sm space-y-1">
-            <p className="font-medium text-violet-700 dark:text-violet-300">ℹ️ Como funciona</p>
+            <p className="flex items-center gap-1.5 font-medium text-violet-700 dark:text-violet-300"><Info className="h-4 w-4" aria-hidden="true" />Como funciona</p>
             <ul className="text-xs text-muted-foreground space-y-0.5 list-disc list-inside">
               <li>Apenas pedidos feitos <strong>após a ativação</strong> são considerados</li>
               <li>Clientes sem compras nos últimos <strong>{r.config.inactivityDays} dias</strong> entram no fluxo</li>

@@ -48,7 +48,7 @@ export function ChatbotSimulator({ chatbot, open, onOpenChange }: Props) {
     const transferKws = chatbot.transfer_keywords || [];
     if (transferKws.some(kw => userMsg.includes(kw.toLowerCase()))) {
       setTimeout(() => {
-        addMsg('system', '🔄 Transferindo para atendente humano...');
+        addMsg('system', 'Transferindo para atendente humano...');
         setStage('transfer');
       }, 500);
       return;
@@ -59,7 +59,7 @@ export function ChatbotSimulator({ chatbot, open, onOpenChange }: Props) {
       if (rule.keywords.some(kw => userMsg.includes(kw.toLowerCase()))) {
         setTimeout(() => {
           if (rule.action === 'respond' && rule.response) addMsg('bot', rule.response);
-          else addMsg('system', '🔄 Transferindo...');
+          else addMsg('system', 'Transferindo...');
         }, 500);
         return;
       }
@@ -77,10 +77,10 @@ export function ChatbotSimulator({ chatbot, open, onOpenChange }: Props) {
         } else if (matchedBtn.action === 'order_lookup') {
           addMsg('bot', chatbot.order_verification_enabled
             ? `Por favor, informe seu ${chatbot.order_verification_mode === 'cpf' ? 'CPF' : chatbot.order_verification_mode === 'email' ? 'e-mail' : 'telefone'} para buscar seu pedido.`
-            : '📦 Buscando seus pedidos...');
+            : 'Buscando seus pedidos...');
           setStage('order');
         } else if (matchedBtn.action === 'transfer_human') {
-          addMsg('system', '🔄 Transferindo para atendente humano...');
+          addMsg('system', 'Transferindo para atendente humano...');
           setStage('transfer');
         }
       }, 500);

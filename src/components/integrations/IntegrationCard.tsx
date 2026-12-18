@@ -1,3 +1,4 @@
+import { IntegrationTypeIcon } from "@/components/common/IntegrationTypeIcon";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -6,7 +7,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MoreVertical, Trash2, Star, Palette, Settings, RefreshCw, Download, Store } from "lucide-react";
 import {
-  type Integration, getIntegrationLogo, getIntegrationIcon,
+  type Integration, getIntegrationLogo,
   getIntegrationDescription, getStatusBadge,
 } from "./integrationsHelpers";
 
@@ -48,7 +49,7 @@ export function IntegrationCard({ integration, defaultAIProvider, statusInfo, ac
               {getIntegrationLogo(integration.type) ? (
                 <img src={getIntegrationLogo(integration.type)} alt={integration.name} className="h-6 w-6 object-contain" />
               ) : (
-                getIntegrationIcon(integration.type)
+                <IntegrationTypeIcon type={integration.type} className="h-5 w-5" />
               )}
             </div>
             <div>

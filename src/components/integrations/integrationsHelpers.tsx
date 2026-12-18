@@ -49,14 +49,6 @@ export const getIntegrationDescription = (type: string): string => {
   return descriptions[type] || "";
 };
 
-export const getIntegrationIcon = (type: string) => {
-  if (type === "evolution_whatsapp") return "💬";
-  if (type.startsWith("ai_")) return "🤖";
-  if (type === "melhor_envio") return "📦";
-  if (type === "bling") return "📊";
-  return "🛒";
-};
-
 export const getStatusBadge = (status: string, isChecking?: boolean) => {
   if (isChecking) {
     return (

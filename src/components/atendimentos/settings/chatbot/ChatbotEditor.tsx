@@ -98,7 +98,7 @@ export function ChatbotEditor({ chatbot, onUpdate, isPending }: Props) {
             value={welcome}
             onChange={(e) => setWelcome(e.target.value)}
             rows={4}
-            placeholder="Olá! 👋 Como posso ajudar?&#10;&#10;1️⃣ Rastrear pedido&#10;2️⃣ Falar com atendente"
+            placeholder="Olá! Como posso ajudar?&#10;&#10;1. Rastrear pedido&#10;2. Falar com atendente"
           />
         </CardContent>
       </Card>

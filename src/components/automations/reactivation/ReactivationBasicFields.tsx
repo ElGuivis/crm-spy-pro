@@ -1,3 +1,5 @@
+import { IntegrationTypeIcon } from "@/components/common/IntegrationTypeIcon";
+import { WhatsAppFallbackIcon } from "@/lib/integration-icons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -5,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Store, MessageSquare, CalendarClock, Repeat, Percent, Clock, Loader2 } from "lucide-react";
 import {
   type ReactivationConfig, type Integration,
-  STORE_TYPES, WHATSAPP_TYPES, getStoreIcon, getWhatsAppIcon,
+  STORE_TYPES, WHATSAPP_TYPES,
 } from "./reactivationHelpers";
 
 interface Props {
@@ -47,7 +49,7 @@ export function ReactivationBasicFields({ config, setConfig, integrations, isLoa
               <SelectTrigger><SelectValue placeholder="Selecione a loja" /></SelectTrigger>
               <SelectContent>
                 {storeIntegrations.map(i => (
-                  <SelectItem key={i.id} value={i.id}>{getStoreIcon(i.type)} {i.name}</SelectItem>
+                  <SelectItem key={i.id} value={i.id}><span className="flex items-center gap-2"><IntegrationTypeIcon type={i.type} />{i.name}</span></SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -59,7 +61,7 @@ export function ReactivationBasicFields({ config, setConfig, integrations, isLoa
             <SelectTrigger><SelectValue placeholder="Selecione o WhatsApp" /></SelectTrigger>
             <SelectContent>
               {whatsappIntegrations.map(i => (
-                <SelectItem key={i.id} value={i.id}>{getWhatsAppIcon(i.type)} {i.name}</SelectItem>
+                <SelectItem key={i.id} value={i.id}><span className="flex items-center gap-2"><IntegrationTypeIcon type={i.type} fallback={WhatsAppFallbackIcon} />{i.name}</span></SelectItem>
               ))}
             </SelectContent>
           </Select>

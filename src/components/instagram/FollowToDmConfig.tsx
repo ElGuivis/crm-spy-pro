@@ -178,7 +178,7 @@ export function FollowToDmConfig({ channelId, followToDmCapable }: FollowToDmCon
           <Textarea
             value={config.welcome_text}
             onChange={(e) => setConfig(prev => ({ ...prev, welcome_text: e.target.value }))}
-            placeholder="Ex: Olá! Obrigado por me seguir 🎉"
+            placeholder="Ex: Olá! Obrigado por me seguir"
             rows={4}
             maxLength={1000}
           />

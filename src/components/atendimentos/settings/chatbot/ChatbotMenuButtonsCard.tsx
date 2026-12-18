@@ -36,7 +36,7 @@ export function ChatbotMenuButtonsCard({ buttons, onAdd, onUpdate, onRemove }: P
               <Input
                 value={btn.text}
                 onChange={(e) => onUpdate(idx, { text: e.target.value })}
-                placeholder="Texto da opção (ex: 📦 Rastrear pedido)"
+                placeholder="Texto da opção (ex: Rastrear pedido)"
                 className="flex-1 min-w-[150px]"
               />
               <Select value={btn.action} onValueChange={(v) => onUpdate(idx, { action: v as MenuButton["action"] })}>

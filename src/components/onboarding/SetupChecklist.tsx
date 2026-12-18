@@ -119,7 +119,7 @@ export function SetupChecklist() {
       celebrated.current = true;
       markDoneLocally();
       if (user?.id) void supabase.from('profiles').update({ checklist_dismissed: true }).eq('user_id', user.id);
-      toast({ title: '🎉 Setup completo!', description: 'Todas as etapas foram concluídas.' });
+      toast({ title: 'Configuração concluída', description: 'Todas as etapas foram concluídas.' });
       setTimeout(() => setDismissed(true), 5000);
     }
   };
@@ -166,7 +166,7 @@ export function SetupChecklist() {
           </div>
           <div>
             <h3 className="text-sm font-semibold text-foreground">
-              {allDone ? '🎉 Setup completo!' : 'Configure seu SpyPro'}
+              {allDone ? 'Configuração concluída' : 'Configure seu SpyPro'}
             </h3>
             <p className="text-xs text-muted-foreground">{completedCount}/{totalCount} etapas concluídas</p>
           </div>

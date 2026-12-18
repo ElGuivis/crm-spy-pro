@@ -1,6 +1,7 @@
 import { useEffect, useRef, useMemo, useState, useCallback, forwardRef } from "react";
 import { useSendMessage, Conversation } from "@/hooks/useAtendimentos";
 import { useConversationTimeline } from "@/hooks/useConversationTimeline";
+import { useArrivedMessageIds } from "@/hooks/useArrivedMessageIds";
 import { SessionDivider } from "./SessionDivider";
 import { MessageBubble } from "./MessageBubble";
 import { ChatComposer } from "./ChatComposer";
@@ -31,6 +32,7 @@ interface ChatWindowProps {
 
 export const ChatWindow = forwardRef<HTMLDivElement, ChatWindowProps>(function ChatWindow({ conversationId, conversation, channelStatus, channelProvider, channelWabaId, channelPhoneNumberId, integrationId, onTogglePanel, isPanelOpen, onBack }: ChatWindowProps, ref) {
   const { messages, sessions, isLoading } = useConversationTimeline(conversationId, conversation?.contact_id);
+  const arrivedIds = useArrivedMessageIds(conversationId, messages, isLoading);
   const sessionById = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
   const sendMessage = useSendMessage();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -278,10 +280,10 @@ export const ChatWindow = forwardRef<HTMLDivElement, ChatWindowProps>(function C
       {/* Messages area (o !block impede a tabela interna do Radix de crescer na largura do maior texto) */}
       <ScrollArea className="flex-1 px-4 py-2 [&>[data-radix-scroll-area-viewport]>div]:!block">
         {isLoading ? (
-          <div className="space-y-3 py-4">
+          <div className="space-y-3 py-4" aria-busy="true" aria-label="Carregando mensagens">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className={cn("flex", i % 2 === 0 ? "justify-start" : "justify-end")}>
-                <div className={cn("rounded-xl animate-pulse shimmer", i % 2 === 0 ? "w-48 h-12" : "w-36 h-10")} />
+                <div className={cn("skeleton rounded-lg", i % 2 === 0 ? "w-48 h-12" : "w-36 h-10")} />
               </div>
             ))}
           </div>
@@ -300,8 +302,9 @@ export const ChatWindow = forwardRef<HTMLDivElement, ChatWindowProps>(function C
             <div
               id={`msg-${msg.id}`}
               className={cn(
-                "transition-all duration-300",
-                currentMatchId === msg.id && "bg-primary/10 rounded-lg -mx-1 px-1"
+                "rounded-lg transition-colors duration-base ease-standard",
+                currentMatchId === msg.id && "bg-primary/10 -mx-1 px-1",
+                arrivedIds.has(msg.id) && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base"
               )}
             >
               <MessageBubble message={msg} />

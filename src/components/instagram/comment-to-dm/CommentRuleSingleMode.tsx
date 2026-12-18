@@ -63,7 +63,7 @@ export function CommentRuleSingleMode({
         <Textarea
           value={dmMessage}
           onChange={(e) => onDmMessageChange(e.target.value)}
-          placeholder="Ex: Olá! Aqui está o link que você pediu 🔗 https://..."
+          placeholder="Ex: Olá! Aqui está o link que você pediu: https://..."
           rows={3}
           className="text-sm resize-none"
         />

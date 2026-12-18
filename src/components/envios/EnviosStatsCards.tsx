@@ -1,6 +1,6 @@
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { AlertTriangle, DollarSign, TrendingUp } from 'lucide-react';
+import { AlertTriangle, DollarSign, TrendingUp, X } from 'lucide-react';
 import { formatCurrency, getCardFilterLabel } from './envios-helpers';
 
 interface GlobalStats {
@@ -91,7 +91,7 @@ export function EnviosStatsCards({ globalStats, stats, cardFilter, onCardClick, 
           <span className="text-muted-foreground">Filtrando por:</span>
           <Badge variant="secondary" className="gap-1">
             {getCardFilterLabel(cardFilter)}
-            <button onClick={onClearCardFilter} className="ml-1 hover:text-destructive">✕</button>
+            <button onClick={onClearCardFilter} className="ml-1 hover:text-destructive" aria-label="Tirar filtro"><X className="h-3 w-3" aria-hidden="true" /></button>
           </Badge>
         </div>
       )}

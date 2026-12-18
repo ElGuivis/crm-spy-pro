@@ -44,7 +44,7 @@ export function useNewOrdersNotification() {
       if (number === null || !isRecentOrder(order)) return;
       setNewOrdersCount(prev => prev + 1);
       if (isNotificationEnabled('new_order')) {
-        toast({ title: '🛒 Novo pedido!', description: `Pedido #${number} - ${customerNameOf(order)}` });
+        toast({ title: 'Novo pedido', description: `Pedido #${number} - ${customerNameOf(order)}` });
       }
       notifyNewOrder(number, customerNameOf(order), order.totals_json?.total);
     };

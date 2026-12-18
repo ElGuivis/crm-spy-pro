@@ -6,6 +6,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
 import { createLogger } from '@/lib/logger';
+
+// Atalho da busca: ⌘K no Mac, Ctrl K no resto (a tecla funciona com os dois)
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const log = createLogger('GlobalSearch');
 
 interface SearchResult {
@@ -183,7 +186,7 @@ export function GlobalSearch() {
           <span className="flex-1 text-muted-foreground">Buscar...</span>
         )}
         <kbd className="hidden sm:inline-flex h-5 items-center gap-1 rounded border border-border bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
-          ⌘K
+          {IS_MAC ? "⌘K" : "Ctrl K"}
         </kbd>
       </div>
 

@@ -58,7 +58,7 @@ export function ABTestEmailDialog({ campaignId, subjectA, open, onOpenChange }: 
             <Label htmlFor="subject-b">Variante B — novo assunto</Label>
             <Input
               id="subject-b"
-              placeholder="Ex: 🔥 Só hoje: 30% OFF para você"
+              placeholder="Ex: Só hoje: 30% OFF para você"
               value={subjectB}
               onChange={e => setSubjectB(e.target.value)}
               onKeyDown={e => e.key === "Enter" && handleCreate()}

@@ -62,7 +62,7 @@ export function useToggleBot() {
       if (error) throw error;
 
       await logEvent(tenantId, conversationId, newValue ? 'bot_resumed' : 'bot_paused', user.id);
-      await insertSystemMessage(tenantId, conversationId, newValue ? '🤖 Bot reativado' : '🛑 Bot pausado — atendimento humano');
+      await insertSystemMessage(tenantId, conversationId, newValue ? 'Bot reativado' : 'Bot pausado: atendimento humano');
 
       return newValue;
     },
@@ -95,7 +95,7 @@ export function useAssignConversation() {
       if (error) throw error;
 
       await logEvent(tenantId, conversationId, 'assigned', user.id, { assigned_to: target });
-      await insertSystemMessage(tenantId, conversationId, '👤 Conversa assumida por atendente');
+      await insertSystemMessage(tenantId, conversationId, 'Conversa assumida por atendente');
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['atendimentos-conversations'] });
@@ -132,7 +132,7 @@ export function useCloseConversation() {
         .single();
 
       await logEvent(tenantId, conversationId, 'closed', user.id);
-      await insertSystemMessage(tenantId, conversationId, '✅ Conversa encerrada');
+      await insertSystemMessage(tenantId, conversationId, 'Conversa encerrada');
 
       return { csatToken: conv?.csat_token as string | null };
     },
@@ -171,7 +171,7 @@ export function useReopenConversation() {
       if (error) throw error;
 
       await logEvent(tenantId, conversationId, 'reopened', user.id);
-      await insertSystemMessage(tenantId, conversationId, '🔄 Conversa reaberta');
+      await insertSystemMessage(tenantId, conversationId, 'Conversa reaberta');
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['atendimentos-conversations'] });
@@ -202,7 +202,7 @@ export function useBlockContact() {
         .eq('id', conversationId);
 
       await logEvent(tenantId, conversationId, 'blocked', user.id, { phone });
-      await insertSystemMessage(tenantId, conversationId, '🚫 Contato bloqueado');
+      await insertSystemMessage(tenantId, conversationId, 'Contato bloqueado');
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['atendimentos-conversations'] });

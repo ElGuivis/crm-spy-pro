@@ -145,7 +145,7 @@ const Index = () => {
       {/* Welcome Section */}
       <div className="animate-fade-in">
         <h2 className="text-xl md:text-2xl font-bold text-foreground">
-          Bem-vindo de volta, {userName}! 👋
+          Bem-vindo de volta, {userName}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Aqui está um resumo do seu atendimento de hoje
@@ -220,7 +220,7 @@ const Index = () => {
               <SalesChart 
                 data={stats.salesData7d} 
                 isLoading={stats.isLoading}
-                title="📈 Vendas (últimos 7 dias)"
+                title="Vendas (últimos 7 dias)"
                 period="7d"
               />
               <TopProductsCard 
@@ -243,7 +243,7 @@ const Index = () => {
           {stats.totalShipments > 0 && (
             <div className="animate-slide-up" style={{ animationDelay: "200ms" }}>
               <div className="section-divider">
-                <h3>📦 Envios</h3>
+                <h3>Envios</h3>
               </div>
               <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
                 {shipmentStats.map((stat) => {

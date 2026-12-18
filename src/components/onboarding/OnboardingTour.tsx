@@ -19,7 +19,7 @@ interface TourStep {
 const TOUR_STEPS: TourStep[] = [
   {
     id: 'welcome',
-    title: 'Bem-vindo ao SpyPro! 🚀',
+    title: 'Bem-vindo ao SpyPro',
     description: 'Vamos fazer um tour rápido para você conhecer as principais funcionalidades do seu CRM.',
     tip: 'Você pode reiniciar este tour a qualquer momento nas Configurações.',
   },

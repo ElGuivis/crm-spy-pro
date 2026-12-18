@@ -1,14 +1,16 @@
-import { Bell, Store, Save, Loader2, AlertCircle, Mail, Package } from "lucide-react";
+import { Bell, Store, Save, Loader2, AlertCircle, Mail, Package, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { useOrderNotificationConfig, getStoreIntegrationIcon, getWhatsAppIntegrationIcon } from "@/hooks/useOrderNotificationConfig";
+import { useOrderNotificationConfig } from "@/hooks/useOrderNotificationConfig";
 import { OrderNotificationStatusRules } from "./OrderNotificationStatusRules";
 import { OrderNotificationWindow } from "./OrderNotificationWindow";
 import { OrderNotificationPaymentFilter } from "./OrderNotificationPaymentFilter";
+import { IntegrationTypeIcon } from "@/components/common/IntegrationTypeIcon";
+import { WhatsAppFallbackIcon } from "@/lib/integration-icons";
 
 interface OrderNotificationConfigDialogProps {
   open: boolean;
@@ -63,7 +65,7 @@ export function OrderNotificationConfigDialog({ open, onOpenChange, editingId, o
                   <SelectContent>
                     {storeIntegrations.map((i) => (
                       <SelectItem key={i.id} value={i.id}>
-                        <span className="flex items-center gap-2"><span>{getStoreIntegrationIcon(i.type)}</span><span>{i.name}</span></span>
+                        <span className="flex items-center gap-2"><IntegrationTypeIcon type={i.type} /><span>{i.name}</span></span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -89,7 +91,7 @@ export function OrderNotificationConfigDialog({ open, onOpenChange, editingId, o
 
               <div className="space-y-2 p-3 rounded-lg border">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="text-lg">📱</span><span className="font-medium">WhatsApp</span></div>
+                  <div className="flex items-center gap-2"><MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" /><span className="font-medium">WhatsApp</span></div>
                   <Switch checked={config.send_via_whatsapp} onCheckedChange={(checked) => setConfig({ ...config, send_via_whatsapp: checked })} />
                 </div>
                 {config.send_via_whatsapp && (
@@ -98,7 +100,7 @@ export function OrderNotificationConfigDialog({ open, onOpenChange, editingId, o
                     <SelectContent>
                       {whatsappIntegrations.map((i) => (
                         <SelectItem key={i.id} value={i.id}>
-                          <span className="flex items-center gap-2"><span>{getWhatsAppIntegrationIcon(i.type)}</span><span>{i.name}</span></span>
+                          <span className="flex items-center gap-2"><IntegrationTypeIcon type={i.type} fallback={WhatsAppFallbackIcon} /><span>{i.name}</span></span>
                         </SelectItem>
                       ))}
                     </SelectContent>

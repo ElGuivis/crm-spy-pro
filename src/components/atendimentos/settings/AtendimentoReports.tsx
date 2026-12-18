@@ -239,10 +239,10 @@ export function AtendimentoReports() {
                       <span className="font-medium text-foreground">{agent.openCount}</span> abertas
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      <span className="font-medium text-green-600">{agent.resolvedCount}</span> resolvidas
+                      <span className="font-medium text-green-700">{agent.resolvedCount}</span> resolvidas
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      ⌀ {formatMinutes(agent.avgHandleMinutes)}
+                      média {formatMinutes(agent.avgHandleMinutes)}
                     </span>
                   </div>
                 </div>

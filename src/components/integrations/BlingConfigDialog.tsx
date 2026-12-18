@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Trash2, Save, Loader2, RefreshCw, Info } from "lucide-react";
+import { Trash2, Save, Loader2, RefreshCw, Info, Settings } from "lucide-react";
 import { useBlingCodeMappings, DetectedCode } from "@/hooks/useBlingCodeMappings";
 import { toast } from "sonner";
 
@@ -211,7 +211,8 @@ export function BlingConfigDialog({
       <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            ⚙️ Configurações do Bling
+            <Settings className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+            Configurações do Bling
             <Badge variant="outline" className="font-normal">{integrationName}</Badge>
           </DialogTitle>
           <DialogDescription>

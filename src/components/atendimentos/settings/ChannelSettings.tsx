@@ -1,7 +1,7 @@
 import { useChannels, useOutboundQueueErrors } from "@/hooks/useAtendimentoSettings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Wifi, WifiOff, Smartphone, AlertCircle } from "lucide-react";
+import { Wifi, WifiOff, Smartphone, AlertCircle, CheckCircle2 } from "lucide-react";
 import { format } from "date-fns";
 import { AtendimentoHealthCard } from "./AtendimentoHealthCard";
 
@@ -65,7 +65,7 @@ export function ChannelSettings() {
         </CardHeader>
         <CardContent>
           {errors.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4">Nenhum erro recente ✅</p>
+            <p className="flex items-center justify-center gap-1.5 text-sm text-muted-foreground py-4"><CheckCircle2 className="h-4 w-4 text-primary" aria-hidden="true" />Nenhum erro recente</p>
           ) : (
             <div className="space-y-2">
               {errors.map((err) => (

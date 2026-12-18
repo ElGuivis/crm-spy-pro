@@ -229,7 +229,7 @@ export function CommentToDmCard({ rule, mediaType, onSave, onToggle, allRulesFor
                   <Input
                     value={newVariant}
                     onChange={e => setNewVariant(e.target.value)}
-                    placeholder="Ex: Enviamos no seu DM! 🚀"
+                    placeholder="Ex: Enviamos no seu DM!"
                     onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addVariant())}
                   />
                   <Button variant="outline" size="sm" onClick={addVariant} type="button">

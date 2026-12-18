@@ -8,7 +8,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CashbackConfig, Integration, STORE_TYPES, getStoreIntegrationIcon } from "./cashback-config-types";
+import { CashbackConfig, Integration, STORE_TYPES } from "./cashback-config-types";
+import { IntegrationTypeIcon } from "@/components/common/IntegrationTypeIcon";
 
 interface CashbackStoreSectionProps {
   config: CashbackConfig;
@@ -66,7 +67,7 @@ export function CashbackStoreSection({
               {storeIntegrations.map((integration) => (
                 <SelectItem key={integration.id} value={integration.id}>
                   <span className="flex items-center gap-2">
-                    <span>{getStoreIntegrationIcon(integration.type)}</span>
+                    <IntegrationTypeIcon type={integration.type} />
                     <span>{integration.name}</span>
                     <span className="text-xs text-muted-foreground">
                       ({integration.type.replace(/_/g, ' ')})

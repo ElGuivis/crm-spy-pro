@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useId } from "react";
 import { Input } from "@/components/ui/input";
 import { useConversations, ConversationFilters, Conversation } from "@/hooks/useAtendimentos";
 import { ConversationCard } from "./ConversationCard";
@@ -19,22 +19,25 @@ interface ConversationListProps {
   onSelectConversation: (id: string) => void;
 }
 
+// "Todos" é o padrão: fica primeiro para a aba marcada aparecer ao abrir (no fim ela ficava fora da faixa)
 const STATUS_TABS = [
+  { key: 'all', label: 'Todos' },
   { key: 'pending', label: 'Pendentes' },
   { key: 'bot', label: 'Bot' },
   { key: 'ai', label: 'IA' },
   { key: 'open', label: 'Abertos' },
   { key: 'automation', label: 'Automações' },
   { key: 'closed', label: 'Fechados' },
-  { key: 'all', label: 'Todos' },
 ] as const;
 
 const PRIORITY_OPTIONS = [
-  { key: 'all', label: 'Todas' },
-  { key: 'high', label: '🔴 Alta' },
-  { key: 'normal', label: '🟡 Normal' },
-  { key: 'low', label: '🟢 Baixa' },
+  { key: 'all', label: 'Todas', dot: '' },
+  { key: 'high', label: 'Alta', dot: 'bg-red-500' },
+  { key: 'normal', label: 'Normal', dot: 'bg-amber-400' },
+  { key: 'low', label: 'Baixa', dot: 'bg-emerald-500' },
 ];
+
+const EASE_STANDARD = [0.2, 0, 0, 1] as const;
 
 export function ConversationList({ inboxId, selectedConversationId, onSelectConversation }: ConversationListProps) {
   const [search, setSearch] = useState('');
@@ -46,6 +49,9 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
   const [dateTo, setDateTo] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pillId = useId();
+  // Entrada em sequência só na primeira carga; depois, conversa nova só esmaece (sem refazer a lista toda)
+  const [entered, setEntered] = useState(false);
 
   const { tags } = useTags();
 
@@ -58,6 +64,12 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
   };
 
   const { conversations, isLoading } = useConversations(inboxId, filters);
+
+  useEffect(() => {
+    if (isLoading || entered) return;
+    const t = setTimeout(() => setEntered(true), 400);
+    return () => clearTimeout(t);
+  }, [isLoading, entered]);
 
   // Keyboard shortcut: Ctrl+K to focus search
   useEffect(() => {
@@ -163,19 +175,20 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
               <PopoverContent align="end" className="w-64 p-3 space-y-3">
                 {/* Priority */}
                 <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase mb-1.5">Prioridade</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-1.5">Prioridade</p>
                   <div className="flex flex-wrap gap-1">
                     {PRIORITY_OPTIONS.map(opt => (
                       <button
                         key={opt.key}
                         onClick={() => setPriorityFilter(opt.key)}
                         className={cn(
-                          "px-2 py-1 rounded text-xs font-medium transition-colors",
+                          "inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium transition-colors duration-fast",
                           priorityFilter === opt.key
                             ? "bg-primary text-primary-foreground"
                             : "bg-muted text-muted-foreground hover:bg-muted/80"
                         )}
                       >
+                        {opt.dot && <span className={cn("h-2 w-2 rounded-full", opt.dot)} aria-hidden="true" />}
                         {opt.label}
                       </button>
                     ))}
@@ -185,8 +198,8 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
                 {/* Tags */}
                 {tags.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-muted-foreground uppercase mb-1.5">
-                      <Tag className="h-3 w-3 inline mr-1" />
+                    <p className="text-xs font-medium text-muted-foreground mb-1.5">
+                      <Tag className="h-3 w-3 inline mr-1" aria-hidden="true" />
                       Tags
                     </p>
                     <div className="flex flex-wrap gap-1">
@@ -195,7 +208,7 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
                           key={tag.id}
                           onClick={() => toggleTag(tag.id)}
                           className={cn(
-                            "px-2 py-0.5 rounded text-xs font-medium transition-all border",
+                            "px-2 py-0.5 rounded text-xs font-medium transition-[opacity,box-shadow,border-color] duration-fast border",
                             selectedTagIds.includes(tag.id)
                               ? "border-current shadow-sm"
                               : "border-transparent opacity-70 hover:opacity-100"
@@ -215,8 +228,8 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
 
                 {/* Date range */}
                 <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase mb-1.5">
-                    <Calendar className="h-3 w-3 inline mr-1" />
+                  <p className="text-xs font-medium text-muted-foreground mb-1.5">
+                    <Calendar className="h-3 w-3 inline mr-1" aria-hidden="true" />
                     Período
                   </p>
                   <div className="flex gap-1.5">
@@ -258,26 +271,33 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
       <div className="flex items-center gap-0.5 px-2 py-1.5 overflow-x-auto">
         {STATUS_TABS.map(tab => {
           const count = counts[tab.key];
+          const active = statusFilter === tab.key;
           return (
             <button
               key={tab.key}
-              onClick={() => setStatusFilter(tab.key)}
+              onClick={(e) => { setStatusFilter(tab.key); e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
+              aria-pressed={active}
               className={cn(
-                "px-3 py-2 md:px-2.5 md:py-1 rounded-md text-sm md:text-xs font-medium whitespace-nowrap transition-all duration-200",
-                statusFilter === tab.key
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-muted"
+                "relative px-3 py-2 md:px-2.5 md:py-1 rounded-md text-sm md:text-xs font-medium whitespace-nowrap touch-manipulation transition-colors duration-fast",
+                active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]"
               )}
             >
-              {tab.label}
-              {count > 0 && (
-                <span className={cn(
-                  "ml-1 text-[10px]",
-                  statusFilter === tab.key ? "text-primary-foreground/80" : "text-muted-foreground"
-                )}>
-                  {count}
-                </span>
+              {/* A pílula verde desliza até a aba escolhida */}
+              {active && (
+                <motion.span
+                  layoutId={`status-pill-${pillId}`}
+                  className="absolute inset-0 rounded-md bg-primary shadow-sm"
+                  transition={{ duration: 0.24, ease: EASE_STANDARD }}
+                />
               )}
+              <span className="relative">
+                {tab.label}
+                {count > 0 && (
+                  <span className={cn("ml-1 text-[10px] tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>
+                    {count}
+                  </span>
+                )}
+              </span>
             </button>
           );
         })}
@@ -292,6 +312,7 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: EASE_STANDARD }}
             className="border-b px-2 overflow-hidden"
           >
             <div className="flex items-center gap-1 py-1.5 flex-wrap">
@@ -345,9 +366,9 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
             filteredConversations.map((conv, index) => (
               <motion.div
                 key={conv.id}
-                initial={{ opacity: 0, y: 4 }}
+                initial={entered ? { opacity: 0 } : { opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: Math.min(index * 0.02, 0.2) }}
+                transition={entered ? { duration: 0.16 } : { delay: Math.min(index, 5) * 0.035, duration: 0.2, ease: EASE_STANDARD }}
               >
                 <ConversationCard
                   conversation={conv}

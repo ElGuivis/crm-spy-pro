@@ -53,7 +53,7 @@ export function useSendCatalog({ integrationId, contactPhone, conversationId, on
         const recorded = new Set(result.recorded);
         const list = delivered.filter(d => !recorded.has(String(d.id))).map(d => byId.get(d.id)).filter((p): p is CatalogProduct => !!p)
           .map(p => `• ${p.name}${p.price ? ` — ${money(p.price)}` : ""}${(p.sendImages?.length ?? 1) > 1 ? ` (${p.sendImages!.length} fotos)` : ""}`);
-        if (list.length) onSendNote(`📦 Catálogo enviado (${list.length} produto${list.length > 1 ? "s" : ""}):\n${list.join("\n")}`);
+        if (list.length) onSendNote(`Catálogo enviado (${list.length} produto${list.length > 1 ? "s" : ""}):\n${list.join("\n")}`);
       },
     });
     if (started) onSent();

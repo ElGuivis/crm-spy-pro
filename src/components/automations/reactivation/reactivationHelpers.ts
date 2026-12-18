@@ -60,18 +60,3 @@ export const defaultConfig: ReactivationConfig = {
   ],
 };
 
-export const getStoreIcon = (type: string) => {
-  switch (type) {
-    case 'loja_integrada': return '🛒';
-    case 'bling': return '📦';
-    default: return '🏪';
-  }
-};
-
-export const getWhatsAppIcon = (type: string) => {
-  switch (type) {
-    case 'evolution_whatsapp': return '📱';
-    case 'whatsapp_api': return '💬';
-    default: return '📲';
-  }
-};

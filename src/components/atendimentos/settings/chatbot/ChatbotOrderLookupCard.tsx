@@ -54,7 +54,7 @@ export function ChatbotOrderLookupCard({
                 value={orderTemplate}
                 onChange={(e) => onOrderTemplateChange(e.target.value)}
                 rows={4}
-                placeholder="📦 Pedido: {{numero}}&#10;Status: {{status}}&#10;Rastreio: {{rastreio}}"
+                placeholder="Pedido: {{numero}}&#10;Status: {{status}}&#10;Rastreio: {{rastreio}}"
                 className="mt-1 font-mono text-xs"
               />
               <p className="text-xs text-muted-foreground mt-1">

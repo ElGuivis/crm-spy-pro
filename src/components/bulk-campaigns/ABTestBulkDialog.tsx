@@ -137,7 +137,7 @@ export function ABTestBulkDialog({ campaign, open, onOpenChange, onCreated }: Pr
             <Label htmlFor="msg-b">Variante B — nova mensagem</Label>
             <Textarea
               id="msg-b"
-              placeholder="Olá {primeiro_nome}, temos uma oferta exclusiva para você! 🔥"
+              placeholder="Olá {primeiro_nome}, temos uma oferta exclusiva para você!"
               rows={3}
               value={messageB}
               onChange={e => setMessageB(e.target.value)}

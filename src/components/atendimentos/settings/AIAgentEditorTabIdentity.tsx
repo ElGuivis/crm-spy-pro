@@ -88,7 +88,7 @@ export function AIAgentEditorTabIdentity({ name, setName, aiProvider, setAiProvi
         <div className="space-y-1.5">
           <Label className="flex items-center gap-2"><MessageSquare className="h-4 w-4" />Mensagem de Boas-Vindas</Label>
           <p className="text-xs text-muted-foreground">Enviada automaticamente quando o cliente inicia a conversa. Use {"{nome}"} para personalizar.</p>
-          <Textarea value={welcomeMsg} onChange={(e) => setWelcomeMsg(e.target.value)} rows={3} placeholder="Olá {nome}! 👋 Sou o assistente virtual. Como posso ajudar?" />
+          <Textarea value={welcomeMsg} onChange={(e) => setWelcomeMsg(e.target.value)} rows={3} placeholder="Olá {nome}! Sou o assistente virtual. Como posso ajudar?" />
         </div>
       </CardContent>
     </Card>

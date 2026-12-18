@@ -27,6 +27,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 
 import { createLogger } from '@/lib/logger';
+import { IntegrationTypeIcon } from "@/components/common/IntegrationTypeIcon";
+import { WhatsAppFallbackIcon } from "@/lib/integration-icons";
 const log = createLogger('BirthdayConfigDialog');
 
 interface BirthdayConfig extends BirthdayCouponValues {
@@ -84,21 +86,6 @@ const defaultConfig: BirthdayConfig = {
   messageTemplate: DEFAULT_MESSAGE,
 };
 
-const getStoreIcon = (type: string) => {
-  switch (type) {
-    case 'loja_integrada': return '🛒';
-    case 'bling': return '📦';
-    default: return '🏪';
-  }
-};
-
-const getWhatsAppIcon = (type: string) => {
-  switch (type) {
-    case 'evolution_whatsapp': return '📱';
-    case 'whatsapp_api': return '💬';
-    default: return '📲';
-  }
-};
 
 export function BirthdayConfigDialog({ open, onOpenChange, editingId, onSave }: BirthdayConfigDialogProps) {
   const [config, setConfig] = useState<BirthdayConfig>(defaultConfig);
@@ -289,7 +276,7 @@ export function BirthdayConfigDialog({ open, onOpenChange, editingId, onSave }: 
                 <SelectTrigger><SelectValue placeholder="Selecione a loja" /></SelectTrigger>
                 <SelectContent>
                   {storeIntegrations.map(i => (
-                    <SelectItem key={i.id} value={i.id}>{getStoreIcon(i.type)} {i.name}</SelectItem>
+                    <SelectItem key={i.id} value={i.id}><span className="flex items-center gap-2"><IntegrationTypeIcon type={i.type} />{i.name}</span></SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -303,7 +290,7 @@ export function BirthdayConfigDialog({ open, onOpenChange, editingId, onSave }: 
               <SelectTrigger><SelectValue placeholder="Selecione o WhatsApp" /></SelectTrigger>
               <SelectContent>
                 {whatsappIntegrations.map(i => (
-                  <SelectItem key={i.id} value={i.id}>{getWhatsAppIcon(i.type)} {i.name}</SelectItem>
+                  <SelectItem key={i.id} value={i.id}><span className="flex items-center gap-2"><IntegrationTypeIcon type={i.type} fallback={WhatsAppFallbackIcon} />{i.name}</span></SelectItem>
                 ))}
               </SelectContent>
             </Select>

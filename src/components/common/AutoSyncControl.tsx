@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { RefreshCw, Clock, Zap } from 'lucide-react';
+import { RefreshCw, Clock, Zap, Check } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import type { TablesUpdate } from '@/integrations/supabase/types';
 import { useToast } from '@/hooks/use-toast';
@@ -312,8 +312,9 @@ export function AutoSyncControl({ integrationId, syncType, onSyncTriggered }: Au
           </TooltipTrigger>
           <TooltipContent side="bottom" className="max-w-xs">
             <div className="space-y-1.5 text-xs">
-              <p className="font-medium">
-                {enabled ? '✓ Sincronização automática ativa' : 'Sincronização automática desativada'}
+              <p className="flex items-center gap-1 font-medium">
+                {enabled && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                {enabled ? 'Sincronização automática ativa' : 'Sincronização automática desativada'}
               </p>
               {enabled && (
                 <>
