@@ -6,8 +6,9 @@ import { assert, assertEquals, assertThrows } from "https://deno.land/std@0.224.
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { code128cValues, code128cWidths, code128PatternsForTest } from "../src/lib/shipping-labels/code128.ts";
 import {
-  formatDaceDocument, isValidDceKey, keyBlocks, parseEnvialiDace, type DaceData, type PdfTextItem,
+  formatDaceDocument, isValidDceKey, keyBlocks, type DaceData, type PdfTextItem,
 } from "../src/lib/shipping-labels/dace-data.ts";
+import { parseEnvialiDace } from "../src/lib/shipping-labels/enviali-dace.ts";
 import { composeLabelsPdf } from "../src/lib/shipping-labels/compose.ts";
 import { LABEL_PAGE } from "../src/lib/shipping-labels/layout.ts";
 

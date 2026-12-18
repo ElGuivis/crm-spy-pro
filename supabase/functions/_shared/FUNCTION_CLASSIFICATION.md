@@ -52,6 +52,7 @@ All resource lookups MUST include `.eq('tenant_id', authTenantId)`.
 | manage-sync-jobs | Admin manages sync jobs and integrations |
 | send-email | User sends email |
 | send-message | User sends WhatsApp message |
+| shipping-labels | User with `sales` permission lists Enviali/Melhor Envio labels, downloads label/DACE PDFs (proxy, ME link anti-SSRF) and marks them printed (`mark_shipping_labels_printed`, service_role) |
 | whatsapp-send-catalog | User action |
 
 ## 🔄 HYBRID (user OR internal — validated in-code)
