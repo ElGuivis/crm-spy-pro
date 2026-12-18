@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { buildChain, chainExpired, isPartDue, parseChain } from "../li-job-processor/chain.ts";
+import { buildChain, buildRequestedChain, chainExpired, isPartDue, parseChain } from "../li-job-processor/chain.ts";
 
 const NOW = Date.parse("2026-12-04T17:00:00Z");
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -56,4 +56,29 @@ Deno.test("chainExpired: etapa não começa depois de 4 min da rodada", () => {
   const chain = { tasks: [{ integrationId: "x", part: "orders" as const }], startedAt: NOW };
   assert(!chainExpired(chain, NOW + 3.9 * 60_000));
   assert(chainExpired(chain, NOW + 4.1 * 60_000));
+});
+
+Deno.test("buildRequestedChain: manual roda tudo pedido (mesmo desligado ou recém-feito), uma etapa por item", () => {
+  const off = { ...allOn("a", { orders: ago(0.5) }), auto_sync_coupons: false };
+  const all = buildRequestedChain([off], null, true, false, NOW);
+  assertEquals(all.map((t) => t.part), ["orders", "customers", "products", "coupons"]);
+  assert(all.every((t) => t.force === true && t.updateOnly === undefined));
+  const one = buildRequestedChain([off], "products", true, true, NOW);
+  assertEquals(one, [{ integrationId: "a", part: "products", force: true, updateOnly: true }]);
+  // "só atualizar" vale só para produtos
+  assertEquals(buildRequestedChain([off], "orders", true, true, NOW), [{ integrationId: "a", part: "orders", force: true }]);
+});
+
+Deno.test("buildRequestedChain: sem manual, só as etapas vencidas e sem forçar", () => {
+  const tasks = buildRequestedChain([allOn("a", { orders: ago(0.5), customers: ago(10) })], null, false, false, NOW);
+  assertEquals(tasks.map((t) => t.part), ["customers", "products", "coupons"]);
+  assert(tasks.every((t) => t.force === undefined));
+});
+
+Deno.test("parseChain: leva force e updateOnly adiante só quando são true", () => {
+  const c = parseChain({
+    chain: [{ integrationId: "a", part: "products", force: true, updateOnly: true }, { integrationId: "b", part: "orders", force: "sim" }],
+    chainStartedAt: NOW,
+  });
+  assertEquals(c?.tasks, [{ integrationId: "a", part: "products", force: true, updateOnly: true }, { integrationId: "b", part: "orders" }]);
 });

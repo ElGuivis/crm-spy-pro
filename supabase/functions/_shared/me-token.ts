@@ -19,14 +19,40 @@ export function needsRenewal(expiresAt: string | null | undefined, now = Date.no
 }
 
 /**
- * Token de acesso válido do Melhor Envio da loja, renovando-o se estiver para vencer.
- * Falha na renovação com o token atual ainda válido: segue com ele (tenta de novo na próxima rodada).
- * Falha com o token vencido: grava a mensagem de erro na integração (aparece no cartão) e devolve { error }.
+ * Outra chamada renovou o token enquanto esta tentava? (o refresh token do ME é de USO ÚNICO: quando o cron e a tela de
+ * etiquetas renovam ao mesmo tempo, a 2ª renovação é recusada; aí vale o token que a 1ª gravou)
  */
-export async function ensureFreshMeToken(supabase: ServiceClient, tenantId: string, now = Date.now()): Promise<MeTokenResult> {
+export function renewedElsewhere(expiresBefore: string | null | undefined, expiresNow: string | null | undefined, now = Date.now()): boolean {
+  return !!expiresNow && expiresNow !== expiresBefore && !needsRenewal(expiresNow, now);
+}
+
+type TokenRow = Parameters<typeof readMelhorEnvioTokens>[1] & { expires_at: string };
+
+async function readTokenRow(supabase: ServiceClient, tenantId: string): Promise<TokenRow | null> {
   const { data } = await supabase.from("melhor_envio_tokens")
     .select("tenant_id, access_token_encrypted, refresh_token_encrypted, expires_at").eq("tenant_id", tenantId).maybeSingle();
-  const rec = data as Parameters<typeof readMelhorEnvioTokens>[1] & { expires_at: string } | null;
+  return (data as TokenRow | null) ?? null;
+}
+
+/** Renovação em andamento por loja neste processo: chamadas ao mesmo tempo esperam a mesma (18/12/2026). */
+const inFlight = new Map<string, Promise<MeTokenResult>>();
+
+/**
+ * Token de acesso válido do Melhor Envio da loja, renovando-o se estiver para vencer.
+ * Falha na renovação com o token atual ainda válido: segue com ele (tenta de novo na próxima rodada).
+ * Falha com o token vencido: grava a mensagem de erro na integração (aparece no cartão) e devolve { error }, MENOS
+ * quando outra chamada renovou no meio (renovação recusada por uso único): aí usa o token novo, sem aviso falso.
+ */
+export function ensureFreshMeToken(supabase: ServiceClient, tenantId: string, now = Date.now()): Promise<MeTokenResult> {
+  const running = inFlight.get(tenantId);
+  if (running) return running;
+  const p = ensureFresh(supabase, tenantId, now).finally(() => inFlight.delete(tenantId));
+  inFlight.set(tenantId, p);
+  return p;
+}
+
+async function ensureFresh(supabase: ServiceClient, tenantId: string, now: number): Promise<MeTokenResult> {
+  const rec = await readTokenRow(supabase, tenantId);
   if (!rec) return { error: "Melhor Envio não conectado" };
   const tokens = await readMelhorEnvioTokens(supabase, rec);
   const stillValid = !!tokens?.accessToken && Number.isFinite(Date.parse(rec.expires_at)) && Date.parse(rec.expires_at) > now;
@@ -56,6 +82,11 @@ export async function ensureFreshMeToken(supabase: ServiceClient, tenantId: stri
       return { accessToken: t.access_token, renewed: true };
     }
     failure = `renovação recusada (${res.status}): ${text.slice(0, 200)}`;
+    const fresh = await readTokenRow(supabase, tenantId);
+    if (fresh && renewedElsewhere(rec.expires_at, fresh.expires_at, now)) {
+      const other = await readMelhorEnvioTokens(supabase, fresh);
+      if (other?.accessToken) return { accessToken: other.accessToken, renewed: false };
+    }
   }
 
   if (stillValid) return { accessToken: tokens!.accessToken, renewed: false };

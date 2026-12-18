@@ -16,6 +16,10 @@ export const SYNC_PARTS: readonly SyncPart[] = ["orders", "customers", "products
 export interface ChainTask {
   integrationId: string;
   part: SyncPart;
+  /** chamada manual (botão "Sincronizar"): roda mesmo se a etapa não estiver vencida nem ligada */
+  force?: boolean;
+  /** produtos: só atualiza os já salvos (não busca novos) */
+  updateOnly?: boolean;
 }
 
 export interface Chain {
@@ -59,15 +63,42 @@ export function buildChain(integrations: IntegrationSchedule[], now: number): Ch
   return tasks;
 }
 
+/**
+ * Fila da chamada avulsa (loja e/ou tipo informados; 18/12/2026): as mesmas etapas que antes rodavam todas numa
+ * chamada só (e podiam passar do limite de CPU), agora uma por chamada. Manual = `force` (roda mesmo fora do
+ * intervalo); sem manual, só as etapas vencidas.
+ */
+export function buildRequestedChain(
+  integrations: IntegrationSchedule[], syncType: string | null, manual: boolean, updateOnly: boolean, now: number,
+): ChainTask[] {
+  const tasks: ChainTask[] = [];
+  for (const part of SYNC_PARTS) {
+    if (syncType && syncType !== part) continue;
+    for (const integration of integrations) {
+      if (!manual && !isPartDue(integration, part, now)) continue;
+      tasks.push({
+        integrationId: integration.id, part,
+        ...(manual ? { force: true } : {}),
+        ...(updateOnly && part === "products" ? { updateOnly: true } : {}),
+      });
+    }
+  }
+  return tasks;
+}
+
 /** Lê a fila do corpo da chamada (`{ chain: [...], chainStartedAt }`); null se não for uma continuação válida. */
 export function parseChain(body: Record<string, unknown>): Chain | null {
   if (!Array.isArray(body.chain)) return null;
   const tasks: ChainTask[] = [];
   for (const t of body.chain) {
     if (!t || typeof t !== "object") return null;
-    const { integrationId, part } = t as Record<string, unknown>;
+    const { integrationId, part, force, updateOnly } = t as Record<string, unknown>;
     if (typeof integrationId !== "string" || !SYNC_PARTS.includes(part as SyncPart)) return null;
-    tasks.push({ integrationId, part: part as SyncPart });
+    tasks.push({
+      integrationId, part: part as SyncPart,
+      ...(force === true ? { force: true } : {}),
+      ...(updateOnly === true ? { updateOnly: true } : {}),
+    });
   }
   const startedAt = Number(body.chainStartedAt);
   if (tasks.length === 0 || !Number.isFinite(startedAt)) return null;

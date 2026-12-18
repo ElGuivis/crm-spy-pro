@@ -13683,6 +13683,60 @@ export type Database = {
           },
         ]
       }
+      shipping_label_prints: {
+        Row: {
+          external_id: string
+          first_printed_at: string
+          id: string
+          integration_id: string | null
+          last_printed_at: string
+          last_printed_by: string | null
+          order_number: string | null
+          print_count: number
+          provider: string
+          tenant_id: string
+        }
+        Insert: {
+          external_id: string
+          first_printed_at?: string
+          id?: string
+          integration_id?: string | null
+          last_printed_at?: string
+          last_printed_by?: string | null
+          order_number?: string | null
+          print_count?: number
+          provider: string
+          tenant_id: string
+        }
+        Update: {
+          external_id?: string
+          first_printed_at?: string
+          id?: string
+          integration_id?: string | null
+          last_printed_at?: string
+          last_printed_by?: string | null
+          order_number?: string | null
+          print_count?: number
+          provider?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shipping_label_prints_integration_id_fkey"
+            columns: ["integration_id"]
+            isOneToOne: false
+            referencedRelation: "integrations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shipping_label_prints_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       short_links: {
         Row: {
           clicks: number
@@ -14461,6 +14515,7 @@ export type Database = {
           next_slot_at: string
           promo_daily_cap: number
           recovery_until: string | null
+          reminder_reserve: number
           updated_at: string
           warm_until: string | null
         }
@@ -14475,6 +14530,7 @@ export type Database = {
           next_slot_at?: string
           promo_daily_cap?: number
           recovery_until?: string | null
+          reminder_reserve?: number
           updated_at?: string
           warm_until?: string | null
         }
@@ -14489,6 +14545,7 @@ export type Database = {
           next_slot_at?: string
           promo_daily_cap?: number
           recovery_until?: string | null
+          reminder_reserve?: number
           updated_at?: string
           warm_until?: string | null
         }
@@ -14830,6 +14887,17 @@ export type Database = {
           reply_message: string
           variables: Json
         }[]
+      }
+      claim_catalog_send_slot: {
+        Args: {
+          p_gap_ms?: number
+          p_hold_s?: number
+          p_hold_warm_s?: number
+          p_instance: string
+          p_max_wait_ms?: number
+          p_warm_gap_ms?: number
+        }
+        Returns: number
       }
       claim_domain_events: {
         Args: { p_limit?: number }
@@ -15534,6 +15602,10 @@ export type Database = {
         Returns: Json
       }
       map_evolution_status: { Args: { status: string }; Returns: string }
+      mark_shipping_labels_printed: {
+        Args: { p_items: Json; p_tenant_id: string; p_user_id: string }
+        Returns: number
+      }
       mask_secret: { Args: { _plaintext: string }; Returns: string }
       process_churn_campaigns: { Args: never; Returns: undefined }
       profit_li_payment_label: {
@@ -15600,6 +15672,10 @@ export type Database = {
       }
       release_bulk_campaign_lock: {
         Args: { _campaign_id: string; _next_send_seconds: number }
+        Returns: undefined
+      }
+      release_whatsapp_send_slot: {
+        Args: { p_instance: string; p_kind?: string }
         Returns: undefined
       }
       remove_profit_fixed_cost: {
@@ -15784,6 +15860,10 @@ export type Database = {
       }
       try_numeric: { Args: { p_text: string }; Returns: number }
       utm_slug: { Args: { p_name: string }; Returns: string }
+      whatsapp_slot_block: {
+        Args: { p_instance: string; p_kind?: string }
+        Returns: Json
+      }
     }
     Enums: {
       email_campaign_status:

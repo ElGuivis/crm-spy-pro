@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict jsVTI8prK0RS7dhqyZts9vEoe6DZNfZhyXXPbA8aiTzVPERCBnFUJgp9VVdwfpb
+\restrict kWuNlSaKlJsx87Eh7dBgxURd6ltchY1VWrAr2tnfNcb2B0c5njHqqzomuQiZZ7K
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -643,6 +643,51 @@ BEGIN
 END $$;
 
 
+--
+-- Name: claim_catalog_send_slot(text, integer, integer, integer, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.claim_catalog_send_slot(p_instance text, p_gap_ms integer DEFAULT 4000, p_warm_gap_ms integer DEFAULT 10000, p_hold_s integer DEFAULT 30, p_hold_warm_s integer DEFAULT 90, p_max_wait_ms integer DEFAULT 60000) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_now   timestamptz := clock_timestamp();
+  v_row   public.whatsapp_send_pace%ROWTYPE;
+  v_warm  boolean;
+  v_gap   double precision;
+  v_at    timestamptz;
+  v_hold  double precision;
+BEGIN
+  IF coalesce(p_instance, '') = '' THEN RETURN 0; END IF;
+
+  INSERT INTO public.whatsapp_send_pace (instance_name, next_slot_at) VALUES (p_instance, v_now)
+  ON CONFLICT (instance_name) DO NOTHING;
+  -- trava a linha: dois envios ao mesmo tempo no mesmo número entram um de cada vez
+  SELECT * INTO v_row FROM public.whatsapp_send_pace WHERE instance_name = p_instance FOR UPDATE;
+
+  v_warm := (v_row.warm_until IS NOT NULL AND v_row.warm_until > v_now)
+         OR (v_row.recovery_until IS NOT NULL AND v_row.recovery_until > v_now);
+  -- intervalo com variação de -20% a +20%
+  v_gap := greatest(0, least(CASE WHEN v_warm THEN p_warm_gap_ms ELSE p_gap_ms END, 120000)) * (0.8 + random() * 0.4);
+
+  v_at := CASE WHEN v_row.last_sent_at IS NULL THEN v_now
+               ELSE greatest(v_now, v_row.last_sent_at + make_interval(secs => v_gap / 1000.0)) END;
+  -- nunca espera mais do que o chamador pode (prazo da chamada)
+  v_at := least(v_at, v_now + make_interval(secs => greatest(0, least(p_max_wait_ms, 120000)) / 1000.0));
+
+  v_hold := CASE WHEN v_warm THEN p_hold_warm_s ELSE p_hold_s END;
+  UPDATE public.whatsapp_send_pace
+     SET last_sent_at = greatest(coalesce(last_sent_at, v_at), v_at),
+         next_slot_at = greatest(next_slot_at, v_at + make_interval(secs => v_hold)),
+         updated_at   = v_now
+   WHERE instance_name = p_instance;
+
+  RETURN ceil(extract(epoch FROM (v_at - v_now)) * 1000)::integer;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -951,6 +996,10 @@ BEGIN
     IF v_recovery THEN RETURN false; END IF;
     IF v_mkt >= v_row.marketing_daily_cap THEN RETURN false; END IF;
     IF v_kind = 'promo' AND v_promo >= v_row.promo_daily_cap THEN RETURN false; END IF;
+    -- as últimas vagas do dia ficam para lembretes (carrinho converte mais que aniversário/reativação)
+    IF v_kind = 'promo' AND v_mkt >= v_row.marketing_daily_cap - greatest(coalesce(v_row.reminder_reserve, 0), 0) THEN
+      RETURN false;
+    END IF;
   END IF;
 
   v_warm := v_row.warm_until;
@@ -5026,6 +5075,43 @@ $$;
 
 
 --
+-- Name: mark_shipping_labels_printed(uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mark_shipping_labels_printed(p_tenant_id uuid, p_user_id uuid, p_items jsonb) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  IF jsonb_typeof(p_items) IS DISTINCT FROM 'array' OR jsonb_array_length(p_items) > 200 THEN
+    RAISE EXCEPTION 'itens inválidos' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.shipping_label_prints AS s (tenant_id, provider, external_id, integration_id, order_number, last_printed_by)
+  SELECT DISTINCT ON (i.provider, i.external_id)
+         p_tenant_id, i.provider, i.external_id,
+         -- integração só vale se for da mesma loja
+         (SELECT g.id FROM public.integrations g WHERE g.id = i.integration_id AND g.tenant_id = p_tenant_id),
+         left(i.order_number, 40), p_user_id
+  FROM jsonb_to_recordset(p_items) AS i(provider text, external_id text, integration_id uuid, order_number text)
+  WHERE i.provider IN ('enviali', 'melhor_envio') AND i.external_id IS NOT NULL
+  ON CONFLICT ON CONSTRAINT uq_shipping_label_prints DO UPDATE
+    SET last_printed_at = now(),
+        print_count = s.print_count + 1,
+        last_printed_by = EXCLUDED.last_printed_by,
+        order_number = COALESCE(EXCLUDED.order_number, s.order_number);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+
+  -- etiqueta vence em ~15 dias: registro com mais de 120 dias não serve para nada
+  DELETE FROM public.shipping_label_prints WHERE tenant_id = p_tenant_id AND last_printed_at < now() - interval '120 days';
+  RETURN v_count;
+END;
+$$;
+
+
+--
 -- Name: mask_secret(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6036,6 +6122,29 @@ $$;
 
 
 --
+-- Name: release_whatsapp_send_slot(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.release_whatsapp_send_slot(p_instance text, p_kind text DEFAULT 'promo'::text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_today date := (clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date;
+  v_kind  text := CASE WHEN p_kind IN ('transactional', 'reminder', 'promo') THEN p_kind ELSE 'promo' END;
+BEGIN
+  IF coalesce(p_instance, '') = '' THEN RETURN; END IF;
+  UPDATE public.whatsapp_send_pace
+     SET next_slot_at  = least(next_slot_at, clock_timestamp()),
+         day_marketing = CASE WHEN day = v_today AND v_kind <> 'transactional' THEN greatest(day_marketing - 1, 0) ELSE day_marketing END,
+         day_promo     = CASE WHEN day = v_today AND v_kind = 'promo' THEN greatest(day_promo - 1, 0) ELSE day_promo END,
+         updated_at    = clock_timestamp()
+   WHERE instance_name = p_instance;
+END;
+$$;
+
+
+--
 -- Name: remove_profit_fixed_cost(uuid, uuid, date); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6571,7 +6680,9 @@ BEGIN
     ), agg AS (
       SELECT d.cid,
              min(d.at) AS first_at,
-             min(d.at) FILTER (WHERE d.at >= d.first_c + interval '1 day') AS second_at,
+             min(d.at) FILTER (
+               WHERE (d.at AT TIME ZONE 'America/Sao_Paulo')::date > (d.first_c AT TIME ZONE 'America/Sao_Paulo')::date
+             ) AS second_at,
              max(d.at) AS last_at,
              count(*)::int AS n_all,
              sum(d.total) AS rev_all,
@@ -6626,7 +6737,9 @@ BEGIN
     ), agg AS (
       SELECT d.cid,
              min(d.at) AS first_at,
-             min(d.at) FILTER (WHERE d.at >= d.first_c + interval '1 day') AS second_at,
+             min(d.at) FILTER (
+               WHERE (d.at AT TIME ZONE 'America/Sao_Paulo')::date > (d.first_c AT TIME ZONE 'America/Sao_Paulo')::date
+             ) AS second_at,
              max(d.at) AS last_at,
              count(*)::int AS n_all,
              sum(d.total) AS rev_all,
@@ -7674,7 +7787,7 @@ CREATE FUNCTION public.whatsapp_pace_on_reconnect() RETURNS trigger
 DECLARE
   v_inst text := coalesce(NEW.metadata->>'instanceName', NEW.metadata->>'instance_name');
 BEGIN
-  IF NEW.type IS DISTINCT FROM 'evolution_whatsapp' OR coalesce(v_inst, '') = '' THEN RETURN NEW; END IF;
+  IF NEW.type NOT IN ('evolution_whatsapp', 'evolution_api') OR coalesce(v_inst, '') = '' THEN RETURN NEW; END IF;
 
   IF NEW.status = 'connected' AND OLD.status IS DISTINCT FROM 'connected' THEN
     INSERT INTO public.whatsapp_send_pace (instance_name, next_slot_at, warm_until)
@@ -7695,6 +7808,37 @@ BEGIN
   RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
   RETURN NEW; -- nunca impede a gravação da integração
+END;
+$$;
+
+
+--
+-- Name: whatsapp_slot_block(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.whatsapp_slot_block(p_instance text, p_kind text DEFAULT 'promo'::text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+DECLARE
+  v_now      timestamptz := clock_timestamp();
+  v_today    date := (clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date;
+  v_kind     text := CASE WHEN p_kind IN ('transactional', 'reminder', 'promo') THEN p_kind ELSE 'promo' END;
+  v_tomorrow timestamptz := ((v_today + 1)::timestamp + interval '8 hours') AT TIME ZONE 'America/Sao_Paulo';
+  v_row      public.whatsapp_send_pace%ROWTYPE;
+BEGIN
+  SELECT * INTO v_row FROM public.whatsapp_send_pace WHERE instance_name = p_instance;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF v_kind <> 'transactional' THEN
+    IF v_row.recovery_until > v_now THEN
+      RETURN jsonb_build_object('reason', 'recovery', 'until', v_row.recovery_until);
+    END IF;
+    IF v_row.day = v_today AND (v_row.day_marketing >= v_row.marketing_daily_cap
+        OR (v_kind = 'promo' AND v_row.day_promo >= v_row.promo_daily_cap)) THEN
+      RETURN jsonb_build_object('reason', 'cap', 'until', v_tomorrow);
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('reason', 'pace', 'until', greatest(v_row.next_slot_at, v_now));
 END;
 $$;
 
@@ -12598,6 +12742,26 @@ CREATE TABLE public.rfm_settings (
 
 
 --
+-- Name: shipping_label_prints; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shipping_label_prints (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    tenant_id uuid NOT NULL,
+    provider text NOT NULL,
+    external_id text NOT NULL,
+    integration_id uuid,
+    order_number text,
+    first_printed_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_printed_at timestamp with time zone DEFAULT now() NOT NULL,
+    print_count integer DEFAULT 1 NOT NULL,
+    last_printed_by uuid,
+    CONSTRAINT shipping_label_prints_external_id_check CHECK (((length(external_id) >= 1) AND (length(external_id) <= 64))),
+    CONSTRAINT shipping_label_prints_provider_check CHECK ((provider = ANY (ARRAY['enviali'::text, 'melhor_envio'::text])))
+);
+
+
+--
 -- Name: short_links; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -12916,7 +13080,8 @@ CREATE TABLE public.whatsapp_send_pace (
     day_marketing integer DEFAULT 0 NOT NULL,
     day_promo integer DEFAULT 0 NOT NULL,
     marketing_daily_cap integer DEFAULT 25 NOT NULL,
-    promo_daily_cap integer DEFAULT 8 NOT NULL
+    promo_daily_cap integer DEFAULT 8 NOT NULL,
+    reminder_reserve integer DEFAULT 5 NOT NULL
 );
 
 
@@ -15297,6 +15462,14 @@ ALTER TABLE ONLY public.rfm_settings
 
 
 --
+-- Name: shipping_label_prints shipping_label_prints_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shipping_label_prints
+    ADD CONSTRAINT shipping_label_prints_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: short_links short_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15486,6 +15659,14 @@ ALTER TABLE ONLY public.profit_shipping_costs
 
 ALTER TABLE ONLY public.push_subscriptions
     ADD CONSTRAINT uq_push_subscriptions_user_endpoint UNIQUE (user_id, endpoint);
+
+
+--
+-- Name: shipping_label_prints uq_shipping_label_prints; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shipping_label_prints
+    ADD CONSTRAINT uq_shipping_label_prints UNIQUE (tenant_id, provider, external_id);
 
 
 --
@@ -15766,6 +15947,20 @@ CREATE INDEX idx_bling_orders_situacao ON public.bling_orders USING btree (situa
 
 
 --
+-- Name: idx_bling_orders_tenant_cliente; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bling_orders_tenant_cliente ON public.bling_orders USING btree (tenant_id, cliente_id);
+
+
+--
+-- Name: idx_bling_orders_tenant_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bling_orders_tenant_email ON public.bling_orders USING btree (tenant_id, lower(btrim(cliente_email)));
+
+
+--
 -- Name: idx_bling_orders_tenant_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15826,6 +16021,13 @@ CREATE INDEX idx_bling_products_nome ON public.bling_products USING btree (nome)
 --
 
 CREATE INDEX idx_bling_products_produto_pai ON public.bling_products USING btree (produto_pai_id) WHERE (produto_pai_id IS NOT NULL);
+
+
+--
+-- Name: idx_bling_products_tenant_codigo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bling_products_tenant_codigo ON public.bling_products USING btree (tenant_id, codigo);
 
 
 --
@@ -22073,6 +22275,22 @@ ALTER TABLE ONLY public.rfm_settings
 
 
 --
+-- Name: shipping_label_prints shipping_label_prints_integration_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shipping_label_prints
+    ADD CONSTRAINT shipping_label_prints_integration_id_fkey FOREIGN KEY (integration_id) REFERENCES public.integrations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: shipping_label_prints shipping_label_prints_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shipping_label_prints
+    ADD CONSTRAINT shipping_label_prints_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
+
+--
 -- Name: short_links short_links_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -26206,6 +26424,12 @@ CREATE POLICY service_role_all ON public.instagram_trigger_rules TO service_role
 
 
 --
+-- Name: shipping_label_prints; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.shipping_label_prints ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: short_links; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -26857,5 +27081,5 @@ ALTER TABLE public.whatsapp_send_pace ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jsVTI8prK0RS7dhqyZts9vEoe6DZNfZhyXXPbA8aiTzVPERCBnFUJgp9VVdwfpb
+\unrestrict kWuNlSaKlJsx87Eh7dBgxURd6ltchY1VWrAr2tnfNcb2B0c5njHqqzomuQiZZ7K
 

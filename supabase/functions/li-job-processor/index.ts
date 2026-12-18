@@ -8,7 +8,7 @@ import { syncNewOrders, updateOrderStatuses } from "../_shared/li-sync-orders.ts
 import { syncCoupons } from "../_shared/li-sync-carts.ts";
 import { publicCorsHeaders as corsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
-import { buildChain, chainExpired, isPartDue, parseChain, SYNC_PARTS, type Chain, type IntegrationSchedule, type SyncPart } from "./chain.ts";
+import { buildChain, buildRequestedChain, chainExpired, isPartDue, parseChain, type Chain, type IntegrationSchedule, type SyncPart } from "./chain.ts";
 
 declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
 
@@ -143,11 +143,11 @@ async function runChainLink(supabase: ServiceClient, chain: Chain, log: Logger):
     const row = integration as IntegrationRow | null;
     if (!row?.api_key) {
       log.info(`[JOB-PROCESSOR] ${task.part}: integração ${task.integrationId} desconectada, pulando`);
-    } else if (!isPartDue(row, task.part, Date.now())) {
+    } else if (!task.force && !isPartDue(row, task.part, Date.now())) {
       log.info(`[JOB-PROCESSOR] ${task.part}: integração ${task.integrationId} já sincronizada por outra rodada`);
     } else {
-      log.info(`[JOB-PROCESSOR] ${task.part}: integração ${task.integrationId} (${rest.length} etapa(s) depois desta)`);
-      const results = await runPart(supabase, row, task.part, false, log);
+      log.info(`[JOB-PROCESSOR] ${task.part}: integração ${task.integrationId}${task.force ? ' (manual)' : ''} (${rest.length} etapa(s) depois desta)`);
+      const results = await runPart(supabase, row, task.part, task.updateOnly === true, log);
       const synced = results.reduce((sum, r) => sum + (Number(r.synced) || 0) + (Number(r.updated) || 0), 0);
       log.info(`[JOB-PROCESSOR] ${task.part}: integração ${task.integrationId} concluída (${synced} registro(s))`);
     }
@@ -196,17 +196,12 @@ async function runJobProcessor(
   const integrations = ((data || []) as IntegrationRow[]).filter((i) => !!i.api_key);
 
   if (specifiedIntegrationId || isManualRequest) {
-    // Chamada avulsa (loja e/ou tipo informados): roda as etapas pedidas aqui mesmo, uma depois da outra
-    for (const integration of integrations) {
-      log.info(`[JOB-PROCESSOR] Processing integration ${integration.id}, syncType: ${specifiedSyncType || 'all'}, manual: ${isManualRequest}`);
-      for (const part of SYNC_PARTS) {
-        if (specifiedSyncType && specifiedSyncType !== part) continue;
-        if (!isManualRequest && !isPartDue(integration, part, Date.now())) continue;
-        results.push(...await runPart(supabase, integration, part, requestBody.updateOnly === true, log));
-      }
-    }
-    const totalSynced = results.reduce((sum, r) => sum + (Number(r.synced) || 0), 0);
-    log.info(`[JOB-PROCESSOR] Done. Processed ${results.length} tasks, synced ${totalSynced} records`);
+    // Chamada avulsa (loja e/ou tipo informados): as etapas pedidas entram numa fila própria, uma por chamada
+    // (antes rodavam todas aqui, na mesma chamada, e podiam passar do limite de CPU do runtime)
+    const startedAt = Date.now();
+    const tasks = buildRequestedChain(integrations, specifiedSyncType, isManualRequest, requestBody.updateOnly === true, startedAt);
+    log.info(`[JOB-PROCESSOR] Chamada avulsa (${specifiedSyncType || 'tudo'}, manual: ${isManualRequest}): ${tasks.length} etapa(s) em ${integrations.length} loja(s)`);
+    if (tasks.length > 0) await runChainLink(supabase, { tasks, startedAt }, log);
     return;
   }
 
