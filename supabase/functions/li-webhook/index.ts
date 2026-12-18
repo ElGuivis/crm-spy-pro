@@ -203,6 +203,8 @@ async function processOrder(
 
   // Upsert customer if available - handle both URI string and object format
   let customerId: string | null = null;
+  // cadastro do cliente: o objeto do pedido ou, quando a loja manda só o link, o que foi buscado abaixo (usado no aviso)
+  let customer: Record<string, unknown> | null = order.cliente && typeof order.cliente === 'object' ? order.cliente : null;
   if (order.cliente) {
     let clienteLiId: number | null = null;
     if (typeof order.cliente === 'string') {
@@ -218,6 +220,7 @@ async function processOrder(
       });
       if (clienteRes.ok) {
         const cliente = await clienteRes.json();
+        customer = cliente;
         const { data: customerData } = await supabase.from('li_customers')
           .upsert({
             integration_id: integrationId, tenant_id: tenantId,
@@ -324,9 +327,9 @@ async function processOrder(
       supabase as never, order,
       {
         ...orderData, numero: order.numero,
-        cliente_nome: order.cliente?.nome || 'Cliente',
-        cliente_telefone: order.cliente?.telefone_celular || order.cliente?.telefone_principal || '',
-        cliente_email: order.cliente?.email || '',
+        cliente_nome: customer?.nome || 'Cliente',
+        cliente_telefone: customer?.telefone_celular || customer?.telefone_principal || '',
+        cliente_email: customer?.email || '',
         codigo_rastreio: shippingJson.tracking_code || '', url_rastreio: shippingJson.tracking_url || '',
         valor_total: order.valor_total ? parseFloat(order.valor_total) : 0,
         created_at_remote: order.data_criacao || null, li_id: order.id,

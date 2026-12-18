@@ -82,7 +82,8 @@ export async function fetchAndSaveLiProduct(
 
 /**
  * Ids de produtos PAI citados por variações (as da página recém-lida e as mais novas do banco) que não estão
- * em li_products. No máximo `limit`.
+ * em li_products. No máximo `limit`; com mais que isso, sorteia: um pai apagado na loja (404) continua "faltando"
+ * e, na ordem fixa, ocupava a mesma vaga em toda rodada e travava os outros para sempre.
  */
 export async function findMissingLiParents(
   supabase: SupabaseClient, integrationId: string, listed: Record<string, unknown>[], limit = MISSING_PARENTS_PER_ROUND,
@@ -107,5 +108,16 @@ export async function findMissingLiParents(
     .in("loja_integrada_product_id", [...ids]);
   if (presentError) throw new Error(`DB error: ${presentError.message}`);
   const have = new Set((present ?? []).map((r: { loja_integrada_product_id: number }) => Number(r.loja_integrada_product_id)));
-  return [...ids].filter((id) => !have.has(id)).sort((a, b) => b - a).slice(0, limit);
+  return pickSome([...ids].filter((id) => !have.has(id)).sort((a, b) => b - a), limit);
+}
+
+/** Até `limit` itens: todos (na ordem) se couberem; senão uma amostra sorteada. */
+export function pickSome<T>(list: T[], limit: number, random: () => number = Math.random): T[] {
+  if (list.length <= limit) return list;
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, limit);
 }

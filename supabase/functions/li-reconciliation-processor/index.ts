@@ -251,12 +251,15 @@ async function retryFailedWebhooks(
         .update({ status: 'processing', retry_count: (event.retry_count || 0) + 1 })
         .eq('id', event.id);
 
+      // resposta de erro da loja = falha (antes marcava "processado" sem ter gravado nada); para depois de 3 tentativas
       if (event.resource_type === 'order' && event.resource_id) {
         const res = await rateLimitedFetch(`${LI_API_BASE}/pedido/${event.resource_id}`, authHeader);
-        if (res.ok) await upsertOrder(supabase, await res.json() as LiOrder, integrationId, tenantId);
+        if (!res.ok) { await res.body?.cancel(); throw new Error(`API ${res.status}`); }
+        await upsertOrder(supabase, await res.json() as LiOrder, integrationId, tenantId);
       } else if (event.resource_type === 'product' && event.resource_id) {
         const res = await rateLimitedFetch(`${LI_API_BASE}/produto/${event.resource_id}`, authHeader);
-        if (res.ok) await upsertProduct(supabase, await res.json() as LiProduct, integrationId, tenantId, authHeader);
+        if (!res.ok) { await res.body?.cancel(); throw new Error(`API ${res.status}`); }
+        await upsertProduct(supabase, await res.json() as LiProduct, integrationId, tenantId, authHeader);
       }
 
       await supabase.from('li_webhook_events')
