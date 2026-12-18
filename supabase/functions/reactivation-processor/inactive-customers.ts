@@ -39,6 +39,7 @@ export async function findInactiveCustomers(
         .eq('integration_id', integrationId)
         .gte('created_at_remote', activatedAt)
         .order('created_at_remote', { ascending: false })
+        .order('id') // desempate: com datas iguais a paginação pulava ou repetia linhas entre páginas
     )).filter((o) => isSaleStatus(o.status_name));
 
     if (orders.length > 0) {
@@ -134,6 +135,7 @@ export async function findInactiveCustomers(
         .eq('integration_id', integrationId)
         .gte('data_criacao', activatedAt)
         .order('data_criacao', { ascending: false })
+        .order('id') // desempate: o Bling grava só o dia (469 pedidos, 111 datas)
     )).filter((o) => !/cancel|devolvid|estorn/i.test(String(o.situacao_nome ?? '')));
 
     if (orders.length > 0) {

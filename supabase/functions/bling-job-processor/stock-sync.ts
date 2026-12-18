@@ -28,14 +28,16 @@ export async function updateProductStock(
         if (!details) { errors.push(`Product ${product.nome}: Failed to fetch details`); continue; }
 
         const updateData: Record<string, unknown> = {
-          estoque_atual: (details.estoque as Record<string, unknown>)?.saldoVirtualTotal || 0,
           preco: details.preco, preco_custo: details.precoCusto, situacao: details.situacao, synced_at: new Date().toISOString(),
         };
+        // resposta sem o saldo não mexe no estoque (antes gravava 0 e o produto sumia do catálogo)
+        const saldo = (details.estoque as Record<string, unknown> | undefined)?.saldoVirtualTotal;
+        if (typeof saldo === 'number' && Number.isFinite(saldo)) updateData.estoque_atual = saldo;
         if ((details.estoque as Record<string, unknown>)?.depositos) updateData.estoque_depositos = (details.estoque as Record<string, unknown>).depositos;
 
         const { error: updateError } = await supabase.from('bling_products').update(updateData).eq('id', product.id);
         if (updateError) { errors.push(`Product ${product.nome}: ${updateError.message}`); }
-        else { updated++; log.info(`[BLING-JOB] ✓ Updated stock for: ${product.nome} (stock: ${updateData.estoque_atual})`); }
+        else { updated++; log.info(`[BLING-JOB] ✓ Updated stock for: ${product.nome} (stock: ${updateData.estoque_atual ?? 'sem saldo na resposta'})`); }
       } catch (e) { errors.push(`Product ${product.nome}: ${e instanceof Error ? e.message : 'Unknown error'}`); }
     }
     return { success: true, updated, errors };

@@ -136,7 +136,7 @@ Deno.serve(async (req) => {
 
         // Histórico da configuração (todas as situações), agrupado por pessoa
         const history = await fetchAllRows(
-          supabase.from('reactivation_executions').select('customer_key, created_at, cycle_step, last_order_date, status, attempt_no').eq('config_id', config.id).order('created_at')
+          supabase.from('reactivation_executions').select('customer_key, created_at, cycle_step, last_order_date, status, attempt_no').eq('config_id', config.id).order('created_at').order('id')
         ) as (ExecRow & { customer_key: string | null })[];
         const rowsByKey = new Map<string, ExecRow[]>();
         for (const r of history) {
