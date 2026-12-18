@@ -49,7 +49,7 @@ export default function EtiquetasEnvio() {
 
   const chosen = useMemo(() => labels.filter((l) => l.canPrint && selected.has(labelKey(l))), [labels, selected]);
   const daceOrders = chosen.filter((l) => l.needsDace).length;
-  const sheets = chosen.length + (includeDace ? daceOrders : 0);
+  const sheets = chosen.length; // etiqueta e DACE na mesma folha
 
   // libera o PDF da memória ao sair da tela
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);

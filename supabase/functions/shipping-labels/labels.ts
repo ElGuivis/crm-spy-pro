@@ -1,4 +1,5 @@
 // Etiquetas prontas para imprimir (Enviali e Melhor Envio) no formato que a tela usa. Funções puras (testadas).
+import { type DaceData, meDaceData } from "./dace.ts";
 
 export type LabelProvider = "enviali" | "melhor_envio";
 
@@ -21,6 +22,8 @@ export interface ReadyLabel {
   needsDace: boolean;
   /** 'label' = a DACE já vem no formato de etiqueta (ME); 'a4' = DACE em A4 que a tela recorta e reduz (Enviali) */
   daceFormat: "label" | "a4";
+  /** dados da DACE resumida para a tela desenhar junto da etiqueta (ME); null = a tela lê o PDF da DACE */
+  dace: DaceData | null;
   note: string | null;
   printedAt: string | null;
   printCount: number;
@@ -58,6 +61,7 @@ export function mapEnvialiPostage(raw: unknown, integrationId: string, storeName
     canPrint: status === "billed",
     needsDace: true,
     daceFormat: "a4",
+    dace: null,
     note: status === "billed" ? null : "O Enviali só entrega o PDF antes da postagem",
     printedAt: null,
     printCount: 0,
@@ -85,6 +89,7 @@ export function mapMeOrder(raw: unknown, integrationId: string, storeName: strin
   const generated = !!r.generated_at || status === "generated" || status === "printed";
   const city = str(to.city);
   const uf = str(to.state_abbr)?.toUpperCase() ?? null;
+  const needsDace = !!r.dce || r.non_commercial === true;
   return {
     provider: "melhor_envio",
     id,
@@ -98,8 +103,9 @@ export function mapMeOrder(raw: unknown, integrationId: string, storeName: strin
     createdAt: str(r.created_at),
     expiresAt: str(r.expired_at),
     canPrint: generated,
-    needsDace: !!r.dce || r.non_commercial === true,
+    needsDace,
     daceFormat: "label",
+    dace: needsDace ? meDaceData(r) : null,
     note: generated ? null : "Gere a etiqueta no Melhor Envio antes de imprimir",
     printedAt: null,
     printCount: 0,

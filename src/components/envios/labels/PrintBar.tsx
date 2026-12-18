@@ -17,20 +17,20 @@ interface PrintBarProps {
 
 const MAX_GLYPHS = 6;
 
-/** Cada pedido vira 1 ou 2 adesivos 10x15: a etiqueta (cheia) e a DACE (com linhas) */
+/** Uma folha 10x15 por pedido: a etiqueta (cheia) em cima e, com a DACE, a faixa com linhas embaixo */
 function SheetGlyphs({ orders, withDace }: { orders: number; withDace: boolean }) {
   const shown = Math.min(orders, MAX_GLYPHS);
   return (
     <div className="hidden items-end gap-1.5 sm:flex" aria-hidden="true">
       {Array.from({ length: shown }, (_, i) => (
-        <div key={i} className="flex gap-0.5">
-          <span className="h-6 w-4 rounded-[2px] bg-primary" />
+        <span key={i} className="flex h-7 w-5 flex-col gap-[2px] rounded-[2px] border border-primary/70 bg-background p-[2px]">
+          <span className="flex-1 rounded-[1px] bg-primary" />
           {withDace && (
-            <span className="flex h-6 w-4 flex-col justify-center gap-[3px] rounded-[2px] border border-primary/60 bg-background px-[3px]">
-              <span className="h-px bg-primary/60" /><span className="h-px bg-primary/60" /><span className="h-px bg-primary/60" />
+            <span className="flex h-2 flex-col justify-center gap-[2px]">
+              <span className="h-px bg-primary/60" /><span className="h-px bg-primary/60" />
             </span>
           )}
-        </div>
+        </span>
       ))}
       {orders > MAX_GLYPHS && <span className="text-xs text-muted-foreground">+{orders - MAX_GLYPHS}</span>}
     </div>
@@ -53,7 +53,7 @@ export function PrintBar({ orders, sheets, daceOrders, includeDace, onIncludeDac
               {orders} {orders === 1 ? 'pedido' : 'pedidos'} · {sheets} {sheets === 1 ? 'folha' : 'folhas'} 10×15
             </p>
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              {status ?? (includeDace && daceOrders > 0 ? 'Etiqueta e DACE de cada pedido, uma depois da outra' : 'Só as etiquetas')}
+              {status ?? (includeDace && daceOrders > 0 ? 'Etiqueta em cima e DACE embaixo, na mesma folha' : 'Só as etiquetas')}
             </p>
           </div>
         </div>

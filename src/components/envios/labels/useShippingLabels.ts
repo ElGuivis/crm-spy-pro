@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import type { DaceData } from '@/lib/shipping-labels/dace-data';
 
 // Contrato da função `shipping-labels` (supabase/functions/shipping-labels/labels.ts)
 export type LabelProvider = 'enviali' | 'melhor_envio';
@@ -20,6 +21,8 @@ export interface ReadyLabel {
   canPrint: boolean;
   needsDace: boolean;
   daceFormat: 'label' | 'a4';
+  /** dados da DACE resumida prontos (Melhor Envio); null = a tela lê o PDF da DACE */
+  dace: DaceData | null;
   note: string | null;
   printedAt: string | null;
   printCount: number;

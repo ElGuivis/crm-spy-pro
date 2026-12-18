@@ -3,6 +3,15 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.18.0',
+    date: '17 Dez 2026',
+    items: [
+      { type: 'improvement', text: 'Imprimir etiquetas: agora sai UMA folha 10×15 por pedido, com a etiqueta em cima e a DACE resumida embaixo. Uma impressão e um adesivo só por caixa' },
+      { type: 'improvement', text: 'A DACE da folha segue o modelo resumido oficial: número, série, emissão, protocolo, transporte, remetente, destinatário, emissor, QR Code, declarações legais e a chave com o código de barras. O CPF sai mascarado, como recomenda a norma' },
+      { type: 'improvement', text: 'Para caber a DACE, a etiqueta do Melhor Envio sai um pouco menor (cerca de 3/4 do tamanho). Se não der para montar a DACE de algum pedido, a DACE oficial sai na folha seguinte e a tela avisa' },
+    ],
+  },
+  {
     version: '4.17.0',
     date: '17 Dez 2026',
     items: [

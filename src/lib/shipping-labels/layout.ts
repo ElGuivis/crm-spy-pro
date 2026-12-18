@@ -146,3 +146,16 @@ export function pixelBoxToPdfBox(px: PixelBox, canvasSize: Size, pageSize: Size,
   const bottom = Math.max(0, pageSize.height - px.bottom * sy - padPt);
   return { x: left, y: bottom, width: Math.max(0, right - left), height: Math.max(0, top - bottom) };
 }
+
+/**
+ * Etiqueta na parte de cima da folha (acima da DACE): maior escala que cabe em `region`, sem passar de
+ * `maxScale` (o tamanho que ela teria sozinha na folha), centralizada na largura e encostada no topo.
+ */
+export function placeInRegion(src: Size, region: Box, maxScale: number): Placement {
+  assertPositive(src, "origem");
+  assertPositive(region, "área");
+  const scale = Math.min(region.width / src.width, region.height / src.height, maxScale > 0 ? maxScale : Infinity);
+  const width = src.width * scale;
+  const height = src.height * scale;
+  return { scale, rotate: 0, x: region.x + (region.width - width) / 2, y: region.y + region.height - height };
+}

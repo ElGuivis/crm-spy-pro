@@ -49,7 +49,7 @@ export function PrintResultDialog({ result, onClose }: { result: PrintResult | n
             {ok && (
               <div className="space-y-2 text-sm">
                 <p>Na janela de impressão escolha a impressora de etiquetas com <b>papel 10 × 15 cm</b>, <b>escala 100% (tamanho real)</b> e <b>sem margens</b>.</p>
-                <p className="text-muted-foreground">Cole a etiqueta e a DACE do lado de fora da caixa, com o código de barras e o QR Code à vista.</p>
+                <p className="text-muted-foreground">Cole a folha inteira do lado de fora da caixa: a DACE (parte de baixo) precisa ficar com o código de barras e o QR Code à vista.</p>
               </div>
             )}
 
