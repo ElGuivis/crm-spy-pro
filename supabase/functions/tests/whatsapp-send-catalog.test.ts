@@ -201,3 +201,29 @@ Deno.test("run: fotos separadas: cada foto extra que sai vai para o histórico; 
   assertEquals(extras, ["u2", "u3"]);
   assertEquals(layouts, ["separate", "collage"]);
 });
+
+Deno.test("run: cobra cada produto logo depois que sai; saldo acabou no meio = para e o resto não sai", async () => {
+  const h = harness(() => ok);
+  const charges: string[] = [];
+  h.deps.charge = (p) => { charges.push(p.id); return Promise.resolve(charges.length < 2); };
+  const r = await runCatalogSend(input([prod("a", ["u1"]), prod("b", ["u2", "u3"]), prod("c", ["u4"])], { useCollage: false }), h.deps);
+  assertEquals(charges, ["a", "b"]);
+  assertEquals([r.sent, r.charged], [2, 1]);
+  assertEquals(r.fatal?.code, "INSUFFICIENT_TOKENS");
+  assertEquals(h.calls.map((c) => c.media), ["u1", "u2"]); // foto extra de b e o produto c não saem
+  assertEquals(r.results[2], { id: "c", status: "skipped", reason: "INSUFFICIENT_TOKENS", retryable: false });
+});
+Deno.test("run: erro do banco ao cobrar não para o envio (só não conta como cobrado)", async () => {
+  const h = harness(() => ok);
+  h.deps.charge = () => Promise.resolve(null);
+  const r = await runCatalogSend(input([prod("a", ["u1"]), prod("b", ["u2"])]), h.deps);
+  assertEquals([r.sent, r.charged, r.fatal], [2, 0, null]);
+});
+Deno.test("run: produto que não saiu não é cobrado", async () => {
+  const h = harness((_c, n) => (n === 1 ? fail("refused") : ok));
+  const charges: string[] = [];
+  h.deps.charge = (p) => { charges.push(p.id); return Promise.resolve(true); };
+  const r = await runCatalogSend(input([prod("a", ["u1"]), prod("b", ["u2"])]), h.deps);
+  assertEquals(charges, ["b"]);
+  assertEquals([r.sent, r.charged], [1, 1]);
+});

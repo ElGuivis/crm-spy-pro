@@ -6,7 +6,8 @@ import { EXTRA_PHOTO_GAP_MS } from "./pace.ts";
 /**
  * Laço de envio dos produtos de UMA chamada, separado do handler para ser testado com dependências falsas
  * (tests/whatsapp-send-catalog.test.ts). Regras:
- *  - 1 token por produto que saiu (a 1ª foto/colagem); fotos extras não cobram;
+ *  - 1 token por produto que saiu (a 1ª foto/colagem), cobrado LOGO DEPOIS do envio (a chamada pode cair no meio: o que
+ *    saiu já está pago); fotos extras não cobram; saldo acabou no meio = PARA (fatal INSUFFICIENT_TOKENS);
  *  - número sem WhatsApp: tenta 1 vez o mesmo celular com/sem o nono dígito; se não existir, PARA (fatal);
  *  - número da loja caído ou sem resposta: PARA (fatal) — o navegador não repete as rodadas em vão;
  *  - foto que a Evolution não consegue baixar: tenta a próxima foto do produto; sem nenhuma, falha sem repetir;
@@ -55,6 +56,8 @@ export interface RunDeps {
   buildCollage(urls: string[]): Promise<string>;
   waitTurn(deadline: number): Promise<void>;
   afterSend(): Promise<void>;
+  /** cobra 1 token do produto que acabou de sair: true = cobrado, false = sem saldo (para tudo), null = erro (só registra) */
+  charge?(p: RunProduct): Promise<boolean | null>;
   onProductSent(p: RunProduct, info: { caption: string; messageId: string | null; layout: Layout; mainPhoto: string }): Promise<boolean>;
   /** foto extra do mesmo produto (modo "separadas") que saiu: vai para o histórico da conversa */
   onExtraSent?(p: RunProduct, photo: string, messageId: string | null): Promise<void>;
@@ -70,6 +73,8 @@ export interface RunOutput {
   skipped: number;
   imagesSent: number;
   collages: number;
+  /** produtos cobrados (1 token cada) */
+  charged: number;
   fatal: Fatal | null;
   /** o celular que funcionou, quando foi a outra forma (com/sem o nono dígito) */
   resolvedNumber: string | null;
@@ -85,7 +90,7 @@ const FATAL_CODES: Partial<Record<FailureKind, string>> = {
 };
 
 export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<RunOutput> {
-  const out: RunOutput = { results: [], sent: 0, failed: 0, skipped: 0, imagesSent: 0, collages: 0, fatal: null, resolvedNumber: null };
+  const out: RunOutput = { results: [], sent: 0, failed: 0, skipped: 0, imagesSent: 0, collages: 0, charged: 0, fatal: null, resolvedNumber: null };
   let number = input.number;
   let variantTried = input.isLid;
   // lido por função: o TypeScript não vê que `send` (closure) muda out.fatal no meio do laço
@@ -160,6 +165,11 @@ export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<Ru
     }
 
     await deps.afterSend();
+    const charged = deps.charge ? await deps.charge(p) : null;
+    if (charged) out.charged++;
+    else if (charged === false) {
+      out.fatal = { code: "INSUFFICIENT_TOKENS", message: "O saldo de tokens acabou durante o envio. Recarregue e use \"Reenviar\" para o que faltou." };
+    }
     const recorded = await deps.onProductSent(p, { caption: text, messageId: primary.messageId, layout: layout ?? "single", mainPhoto: primary.url });
     finish(p, "sent", { recorded });
 

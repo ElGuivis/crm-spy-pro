@@ -104,24 +104,28 @@ type Reply = {
 
 /**
  * Resposta de erro da função: 4xx é sempre definitivo (número desconectado, sem saldo, cliente sem WhatsApp...) e vem com
- * `{ error, code }` em português; 5xx/546/rede pode ser repetido.
+ * `{ error, code }` em português; 503 = a função nem começou (reinício), pode repetir; 5xx/546/rede = a chamada pode ter
+ * caído DEPOIS de mandar um produto (`uncertain`): não repete sozinho, senão o cliente recebe o mesmo produto de novo.
  */
-async function readInvokeError(error: unknown): Promise<{ fatal: CatalogSendFatal | null; message: string }> {
+async function readInvokeError(error: unknown): Promise<{ fatal: CatalogSendFatal | null; message: string; uncertain: boolean }> {
   const ctx = (error as { context?: unknown } | null)?.context;
   if (ctx instanceof Response) {
     const body = await ctx.clone().json().catch((): null => null) as { error?: string; code?: string; numbers?: CatalogSendFatal["numbers"] } | null;
-    if (ctx.status === 401) return { fatal: { code: "UNAUTHORIZED", message: "Sua sessão expirou. Entre de novo e reenvie." }, message: "" };
+    if (ctx.status === 401) return { fatal: { code: "UNAUTHORIZED", message: "Sua sessão expirou. Entre de novo e reenvie." }, message: "", uncertain: false };
     if (ctx.status >= 400 && ctx.status < 500) {
-      return { fatal: { code: body?.code ?? `HTTP_${ctx.status}`, message: body?.error ?? "O servidor recusou o envio.", numbers: body?.numbers }, message: "" };
+      return { fatal: { code: body?.code ?? `HTTP_${ctx.status}`, message: body?.error ?? "O servidor recusou o envio.", numbers: body?.numbers }, message: "", uncertain: false };
     }
-    return { fatal: null, message: body?.error ?? `O servidor não conseguiu enviar (erro ${ctx.status}).` };
+    if (ctx.status === 503) return { fatal: null, message: "O servidor estava reiniciando. Use Reenviar.", uncertain: false };
+    return { fatal: null, message: `O servidor parou no meio do envio (erro ${ctx.status}).`, uncertain: true };
   }
-  return { fatal: null, message: "Não consegui falar com o servidor. Confira a internet e use Reenviar." };
+  return { fatal: null, message: "A conexão com o servidor caiu no meio do envio.", uncertain: true };
 }
+
+const UNCERTAIN_HINT = " Alguns produtos podem ter saído: confira a conversa antes de usar Reenviar.";
 
 /**
  * Envia o catálogo em chamadas sequenciais. O que falhou por motivo passageiro é reenviado sozinho (até 3 rodadas);
- * o que não adianta repetir (foto indisponível, envio incerto) fica pendente para o botão "Reenviar"; erro definitivo
+ * o que não adianta repetir (foto indisponível, envio incerto, chamada que caiu no meio) fica pendente para o botão "Reenviar"; erro definitivo
  * (número desconectado, cliente sem WhatsApp, sem saldo) para tudo na hora. Produto enviado nunca é reenviado.
  */
 export async function sendCatalogInChunks<T extends Item>(
@@ -131,6 +135,7 @@ export async function sendCatalogInChunks<T extends Item>(
   const sentIds = new Set<string>(), heldIds = new Set<string>(), recorded: string[] = [];
   let body = base;
   let lastError: string | null = null;
+  let uncertainError: string | null = null;
   let fatal: CatalogSendFatal | null = null;
   let stopped = false;
   const queue = () => products.filter((p) => !sentIds.has(String(p.id)) && !heldIds.has(String(p.id)));
@@ -144,7 +149,11 @@ export async function sendCatalogInChunks<T extends Item>(
       if (error || !data) {
         const e = await readInvokeError(error);
         if (e.fatal) { fatal = e.fatal; break; }
-        lastError = e.message;
+        if (e.uncertain) {
+          // não reenvia sozinho: o produto pode ter saído antes da queda (o servidor já cobrou o que saiu)
+          for (const p of chunk) heldIds.add(String(p.id));
+          uncertainError = e.message + UNCERTAIN_HINT;
+        } else lastError = e.message;
         continue;
       }
       const r = data as Reply;
@@ -163,6 +172,6 @@ export async function sendCatalogInChunks<T extends Item>(
     if (control.shouldStop?.()) stopped = true;
   }
   const pending = products.filter((p) => !sentIds.has(String(p.id)));
-  const error = fatal?.message ?? (pending.length && !stopped ? lastError : null);
+  const error = fatal?.message ?? uncertainError ?? (pending.length && !stopped ? lastError : null);
   return { ...total, failed: pending.length, pending, stopped, error, fatal, recorded };
 }

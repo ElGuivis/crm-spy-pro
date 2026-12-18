@@ -128,6 +128,20 @@ Deno.serve(async (req) => {
         const err = await registerCatalogSend(supabase, target.instance);
         if (err) log.warn(`[CATALOG] ritmo não registrado: ${err}`);
       },
+      // cobra na hora: se a chamada cair depois (limite de CPU, reinício), o que saiu já está pago
+      charge: async (p) => {
+        const name = typeof p.name === "string" ? p.name.trim().slice(0, 80) : "";
+        const { data, error } = await supabase.rpc("deduct_tokens", {
+          _tenant_id: tenantId,
+          _amount: 1,
+          _type: "whatsapp_catalog",
+          _description: `Catálogo WhatsApp: ${name || "produto"} (${p.images.length} foto(s))`,
+          _reference_id: body.integration_id ?? target.whatsappIntegrationId,
+        });
+        if (error) { log.error(`[CATALOG] token não descontado (${p.id}): ${error.message}`); return null; }
+        if (data !== true) log.error(`[CATALOG] saldo acabou no meio do envio (${p.id} saiu sem cobrar)`);
+        return data === true;
+      },
       onProductSent: async (p, info) => {
         const collage = info.layout === "collage" && lastCollage?.key === p.images.join("\n") ? lastCollage.jpeg : null;
         lastCollage = null;
@@ -158,26 +172,16 @@ Deno.serve(async (req) => {
       log: (msg) => log.warn(`[CATALOG] ${msg}`),
     });
 
-    if (run.sent > 0) {
-      const { error: tokenErr } = await supabase.rpc("deduct_tokens", {
-        _tenant_id: tenantId,
-        _amount: run.sent,
-        _type: "whatsapp_catalog",
-        _description: `Catálogo WhatsApp: ${run.sent} produto(s) enviado(s) (${run.imagesSent} foto(s))`,
-        _reference_id: body.integration_id ?? target.whatsappIntegrationId,
-      });
-      if (tokenErr) log.error(`[CATALOG] tokens não descontados (${run.sent}): ${tokenErr.message}`);
-      if (conv) {
-        const err = await touchConversation(supabase, conv, userId);
-        if (err) log.warn(`[CATALOG] conversa não atualizada: ${err}`);
-      }
+    if (run.sent > 0 && conv) {
+      const err = await touchConversation(supabase, conv, userId);
+      if (err) log.warn(`[CATALOG] conversa não atualizada: ${err}`);
     }
     log.info(`[CATALOG] ${target.numberName}: ${run.sent} enviado(s), ${run.failed} falha(s), ${run.skipped} pulado(s)` +
       `${run.fatal ? `, parou: ${run.fatal.code}` : ""}${recordErrors ? `, ${recordErrors} sem histórico` : ""} em ${Date.now() - startedAt} ms`);
 
     return json({
       sent: run.sent, failed: run.failed, skipped: run.skipped, images_sent: run.imagesSent, collages: run.collages,
-      token_cost: run.sent, results: run.results,
+      token_cost: run.charged, results: run.results,
       ...(run.fatal ? { fatal: run.fatal } : {}),
       ...(run.resolvedNumber && !target.conversation ? { resolved_phone: run.resolvedNumber } : {}),
       whatsapp_number: { id: target.whatsappIntegrationId, name: target.numberName },
