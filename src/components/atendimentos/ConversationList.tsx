@@ -1,43 +1,25 @@
-import { useState, useMemo, useRef, useEffect, useId } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { Input } from "@/components/ui/input";
 import { useConversations, ConversationFilters, Conversation } from "@/hooks/useAtendimentos";
 import { ConversationCard } from "./ConversationCard";
 import { useTags } from "@/hooks/useTags";
-import { Search, MessageSquare, Filter, X, Calendar, Tag, UserCheck } from "lucide-react";
+import { Search, MessageSquare, X, Calendar, Tag } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { motion, AnimatePresence } from "framer-motion";
 import { SkeletonConversation } from "@/components/common/SkeletonConversation";
+import { ConversationStatusTabs } from "./ConversationStatusTabs";
+import { ConversationFiltersPopover } from "./ConversationFiltersPopover";
+import { PRIORITY_OPTIONS, EASE_STANDARD, type ConversationStatusKey } from "./conversation-filter-options";
 
 interface ConversationListProps {
   inboxId: string | null;
   selectedConversationId: string | null;
   onSelectConversation: (id: string) => void;
 }
-
-// "Todos" é o padrão: fica primeiro para a aba marcada aparecer ao abrir (no fim ela ficava fora da faixa)
-const STATUS_TABS = [
-  { key: 'all', label: 'Todos' },
-  { key: 'pending', label: 'Pendentes' },
-  { key: 'bot', label: 'Bot' },
-  { key: 'ai', label: 'IA' },
-  { key: 'open', label: 'Abertos' },
-  { key: 'automation', label: 'Automações' },
-  { key: 'closed', label: 'Fechados' },
-] as const;
-
-const PRIORITY_OPTIONS = [
-  { key: 'all', label: 'Todas', dot: '' },
-  { key: 'high', label: 'Alta', dot: 'bg-red-500' },
-  { key: 'normal', label: 'Normal', dot: 'bg-amber-400' },
-  { key: 'low', label: 'Baixa', dot: 'bg-emerald-500' },
-];
-
-const EASE_STANDARD = [0.2, 0, 0, 1] as const;
 
 export function ConversationList({ inboxId, selectedConversationId, onSelectConversation }: ConversationListProps) {
   const [search, setSearch] = useState('');
@@ -49,7 +31,6 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
   const [dateTo, setDateTo] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const pillId = useId();
   // Entrada em sequência só na primeira carga; depois, conversa nova só esmaece (sem refazer a lista toda)
   const [entered, setEntered] = useState(false);
 
@@ -92,7 +73,7 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
   const isAutomationConv = (c: Conversation) =>
     c.source === 'automation' && c.status !== 'closed';
 
-  const counts = {
+  const counts: Record<ConversationStatusKey, number> = {
     all: conversations.length,
     open: conversations.filter(c => c.status === 'open' && c.source !== 'automation').length,
     pending: conversations.filter(c => c.status === 'pending').length,
@@ -147,163 +128,41 @@ export function ConversationList({ inboxId, selectedConversationId, onSelectConv
       {/* Search */}
       <div className="p-2.5 border-b space-y-2">
         <div className="relative">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Input
             ref={searchInputRef}
-            placeholder={isMobile ? "Buscar conversa" : "Buscar nome, telefone, mensagem... (Ctrl+K)"}
+            placeholder={isMobile ? "Buscar conversa" : "Buscar nome, telefone, mensagem… (Ctrl+K)"}
+            aria-label="Buscar conversa"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9 pr-16 h-10 md:h-9 text-base md:text-sm"
           />
           <div className="absolute right-1 top-1 flex items-center gap-0.5">
             {search && (
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSearch('')}>
-                <X className="h-3.5 w-3.5" />
+              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setSearch('')} aria-label="Limpar busca">
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             )}
-            <Popover open={showAdvancedFilters} onOpenChange={setShowAdvancedFilters}>
-              <PopoverTrigger asChild>
-                <Button variant="ghost" size="icon" className={cn("h-7 w-7 relative", activeFilterCount > 0 && "text-primary")}>
-                  <Filter className="h-3.5 w-3.5" />
-                  {activeFilterCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 h-3.5 w-3.5 rounded-full bg-primary text-[9px] text-primary-foreground flex items-center justify-center">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-64 p-3 space-y-3">
-                {/* Priority */}
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-1.5">Prioridade</p>
-                  <div className="flex flex-wrap gap-1">
-                    {PRIORITY_OPTIONS.map(opt => (
-                      <button
-                        key={opt.key}
-                        onClick={() => setPriorityFilter(opt.key)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium transition-colors duration-fast",
-                          priorityFilter === opt.key
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted text-muted-foreground hover:bg-muted/80"
-                        )}
-                      >
-                        {opt.dot && <span className={cn("h-2 w-2 rounded-full", opt.dot)} aria-hidden="true" />}
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Tags */}
-                {tags.length > 0 && (
-                  <div>
-                    <p className="text-xs font-medium text-muted-foreground mb-1.5">
-                      <Tag className="h-3 w-3 inline mr-1" aria-hidden="true" />
-                      Tags
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {tags.map(tag => (
-                        <button
-                          key={tag.id}
-                          onClick={() => toggleTag(tag.id)}
-                          className={cn(
-                            "px-2 py-0.5 rounded text-xs font-medium transition-[opacity,box-shadow,border-color] duration-fast border",
-                            selectedTagIds.includes(tag.id)
-                              ? "border-current shadow-sm"
-                              : "border-transparent opacity-70 hover:opacity-100"
-                          )}
-                          style={{
-                            backgroundColor: tag.color + '20',
-                            color: tag.color,
-                            borderColor: selectedTagIds.includes(tag.id) ? tag.color : 'transparent',
-                          }}
-                        >
-                          {tag.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Date range */}
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-1.5">
-                    <Calendar className="h-3 w-3 inline mr-1" aria-hidden="true" />
-                    Período
-                  </p>
-                  <div className="flex gap-1.5">
-                    <Input
-                      type="date"
-                      value={dateFrom}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                      className="h-7 text-xs flex-1"
-                      placeholder="De"
-                    />
-                    <Input
-                      type="date"
-                      value={dateTo}
-                      onChange={(e) => setDateTo(e.target.value)}
-                      className="h-7 text-xs flex-1"
-                      placeholder="Até"
-                    />
-                  </div>
-                </div>
-
-                {activeFilterCount > 0 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full text-xs h-7"
-                    onClick={clearAllFilters}
-                  >
-                    Limpar todos os filtros
-                  </Button>
-                )}
-              </PopoverContent>
-            </Popover>
+            <ConversationFiltersPopover
+              open={showAdvancedFilters}
+              onOpenChange={setShowAdvancedFilters}
+              activeCount={activeFilterCount}
+              priority={priorityFilter}
+              onPriority={setPriorityFilter}
+              tags={tags}
+              selectedTagIds={selectedTagIds}
+              onToggleTag={toggleTag}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              onDateFrom={setDateFrom}
+              onDateTo={setDateTo}
+              onClear={clearAllFilters}
+            />
           </div>
         </div>
       </div>
 
-      {/* Status tabs (no celular o fim da faixa esmaece para indicar que dá para rolar) */}
-      <div className="relative border-b">
-      <div className="flex items-center gap-0.5 px-2 py-1.5 overflow-x-auto">
-        {STATUS_TABS.map(tab => {
-          const count = counts[tab.key];
-          const active = statusFilter === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={(e) => { setStatusFilter(tab.key); e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
-              aria-pressed={active}
-              className={cn(
-                "relative px-3 py-2 md:px-2.5 md:py-1 rounded-md text-sm md:text-xs font-medium whitespace-nowrap touch-manipulation transition-colors duration-fast",
-                active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]"
-              )}
-            >
-              {/* A pílula verde desliza até a aba escolhida */}
-              {active && (
-                <motion.span
-                  layoutId={`status-pill-${pillId}`}
-                  className="absolute inset-0 rounded-md bg-primary shadow-sm"
-                  transition={{ duration: 0.24, ease: EASE_STANDARD }}
-                />
-              )}
-              <span className="relative">
-                {tab.label}
-                {count > 0 && (
-                  <span className={cn("ml-1 text-[10px] tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>
-                    {count}
-                  </span>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="pointer-events-none absolute right-0 top-0 h-full w-10 bg-gradient-to-l from-card to-transparent md:hidden" />
-      </div>
+      <ConversationStatusTabs value={statusFilter} onChange={setStatusFilter} counts={counts} />
 
       {/* Active filter chips */}
       <AnimatePresence>
