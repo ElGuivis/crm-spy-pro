@@ -3,7 +3,7 @@ import { MAX_CATALOG_PHOTOS, type CatalogProduct } from "./catalogoHelpers";
 
 type Body = Record<string, unknown>;
 export type Item = { id: string; name?: string; image_urls?: string[] };
-type Outcome = { id: string; status: "sent" | "failed" | "skipped"; retryable?: boolean; recorded?: boolean };
+type Outcome = { id: string; status: "sent" | "failed" | "skipped"; reason?: string; retryable?: boolean; recorded?: boolean; extras_failed?: number };
 
 /** Erro que não adianta repetir (número desconectado, cliente sem WhatsApp, sem saldo...): o envio para na hora. */
 export interface CatalogSendFatal {
@@ -19,6 +19,8 @@ export interface CatalogSendResult<T extends Item = Item> {
   failed: number;
   images_sent: number;
   token_cost: number;
+  /** fotos extras (modo "separadas") que não saíram, de produtos que saíram: só informativo, não reenvia sozinho */
+  extras_failed: number;
   pending: T[];
   stopped: boolean;
   /** por que parou (texto para a tela); null = terminou normalmente */
@@ -131,7 +133,7 @@ const UNCERTAIN_HINT = " Alguns produtos podem ter saído: confira a conversa an
 export async function sendCatalogInChunks<T extends Item>(
   base: Body, products: T[], collage: boolean, control: SendCatalogControl = {},
 ): Promise<CatalogSendResult<T>> {
-  const total = { sent: 0, images_sent: 0, token_cost: 0 };
+  const total = { sent: 0, images_sent: 0, token_cost: 0, extras_failed: 0 };
   const sentIds = new Set<string>(), heldIds = new Set<string>(), recorded: string[] = [];
   let body = base;
   let lastError: string | null = null;
@@ -161,7 +163,9 @@ export async function sendCatalogInChunks<T extends Item>(
       if (r.results) {
         for (const o of r.results) {
           const id = String(o.id);
-          if (o.status === "sent") { sentIds.add(id); if (o.recorded) recorded.push(id); }
+          if (o.status === "sent") { sentIds.add(id); if (o.recorded) recorded.push(id); total.extras_failed += o.extras_failed ?? 0; }
+          // skipped repetível (time_budget, collage_limit: o servidor só monta 1 colagem por chamada) NÃO fica retido: volta
+          // para a fila e vai na próxima rodada de chamadas (cada chamada seguinte recebe só 1 produto com colagem)
           else if (o.retryable === false) heldIds.add(id);
         }
       } else if (!r.failed && !r.skipped) for (const p of chunk) sentIds.add(String(p.id)); // servidor antigo, sem resultado por produto

@@ -1,7 +1,8 @@
 import { memo } from 'react';
 import type { RFMBounds, RFMGridCell } from '@/lib/rfm/types';
 import { segmentInfo, groupInfo } from '@/lib/rfm/segments';
-import { brl, brlCompact, frequencyRange, int, recencyRange } from '@/lib/rfm/format';
+import { brl, brlCompact, int } from '@/lib/rfm/format';
+import { frequencyRange, recencyRange } from '@/lib/rfm/rulers';
 import { cn } from '@/lib/utils';
 import { cellValue, type MatrixMetric } from '@/lib/rfm/profit';
 import { GROUP_STYLE } from './groupStyles';

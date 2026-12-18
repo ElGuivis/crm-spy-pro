@@ -11,7 +11,10 @@ import { EXTRA_PHOTO_GAP_MS } from "./pace.ts";
  *  - número sem WhatsApp: tenta 1 vez o mesmo celular com/sem o nono dígito; se não existir, PARA (fatal);
  *  - número da loja caído ou sem resposta: PARA (fatal) — o navegador não repete as rodadas em vão;
  *  - foto que a Evolution não consegue baixar: tenta a próxima foto do produto; sem nenhuma, falha sem repetir;
- *  - tempo da chamada esgotado: o resto volta como `skipped` (o navegador manda na próxima chamada).
+ *  - tempo da chamada esgotado: o resto volta como `skipped` (o navegador manda na próxima chamada);
+ *  - no máximo `maxCollages` (1) colagens por chamada: montar colagem gasta CPU (~3 s de limite por chamada); os demais
+ *    produtos com colagem voltam como `skipped` `collage_limit` repetível (o navegador manda na próxima chamada);
+ *  - foto extra (modo "separadas") que não sai é contada em `extras_failed` do produto (não reenvia sozinho).
  */
 export interface RunProduct {
   id: string;
@@ -29,12 +32,14 @@ export type Layout = "collage" | "separate" | "single";
 export interface ProductResult {
   id: string;
   status: "sent" | "failed" | "skipped";
-  /** motivo de falha/pulo: no_photo, photo_unavailable, uncertain, refused, time_budget ou o código do erro fatal */
+  /** motivo de falha/pulo: no_photo, photo_unavailable, uncertain, refused, time_budget, collage_limit ou o código do erro fatal */
   reason?: string;
   /** false = o navegador não reenvia sozinho (fica para o botão "Reenviar") */
   retryable?: boolean;
   /** true = gravado no histórico da conversa */
   recorded?: boolean;
+  /** fotos extras do produto (modo "separadas") que não saíram; o produto em si saiu */
+  extras_failed?: number;
 }
 
 export interface Fatal { code: string; message: string }
@@ -49,6 +54,8 @@ export interface RunInput {
   productDeadline: number;
   /** a partir deste instante não manda foto extra */
   extrasDeadline: number;
+  /** colagens montadas por chamada (padrão 1): protege o limite de CPU do runtime */
+  maxCollages?: number;
 }
 
 export interface RunDeps {
@@ -93,6 +100,8 @@ export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<Ru
   const out: RunOutput = { results: [], sent: 0, failed: 0, skipped: 0, imagesSent: 0, collages: 0, charged: 0, fatal: null, resolvedNumber: null };
   let number = input.number;
   let variantTried = input.isLid;
+  const maxCollages = input.maxCollages ?? 1;
+  let collageBuilds = 0; // tentativas (a que falha também gastou CPU)
   // lido por função: o TypeScript não vê que `send` (closure) muda out.fatal no meio do laço
   const fatalNow = (): Fatal | null => out.fatal;
 
@@ -126,6 +135,8 @@ export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<Ru
     if (stop) { finish(p, "skipped", { reason: stop.code, retryable: false }); continue; }
     if (deps.now() >= input.productDeadline) { finish(p, "skipped", { reason: "time_budget", retryable: true }); continue; }
     if (!p.images.length) { finish(p, "failed", { reason: "no_photo", retryable: false }); continue; }
+    const wantsCollage = input.useCollage && p.images.length > 1;
+    if (wantsCollage && collageBuilds >= maxCollages) { finish(p, "skipped", { reason: "collage_limit", retryable: true }); continue; }
 
     const text = buildCaption(p, input.caption);
     const caption = text || undefined; // tudo desligado na legenda: vai só a foto
@@ -134,7 +145,8 @@ export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<Ru
     let lastKind: FailureKind | null = null;
     // a colagem é montada ANTES de esperar a vez: o tempo de montar conta no intervalo entre fotos
     let collage: string | null = null;
-    if (input.useCollage && p.images.length > 1) {
+    if (wantsCollage) {
+      collageBuilds++;
       try { collage = await deps.buildCollage(p.images); } catch (e) { deps.log(`colagem falhou (${p.id}), vai separada: ${(e as Error).message}`); }
     }
     await deps.waitTurn(input.productDeadline);
@@ -173,11 +185,18 @@ export async function runCatalogSend(input: RunInput, deps: RunDeps): Promise<Ru
     const recorded = await deps.onProductSent(p, { caption: text, messageId: primary.messageId, layout: layout ?? "single", mainPhoto: primary.url });
     finish(p, "sent", { recorded });
 
+    let extrasSent = 0;
     for (const extra of rest) {
       if (fatalNow() || deps.now() >= input.extrasDeadline) break;
       await deps.sleep(EXTRA_PHOTO_GAP_MS);
       const r = await send(extra, undefined, false);
-      if (r.ok) { out.imagesSent++; await deps.afterSend(); await deps.onExtraSent?.(p, extra, r.messageId); }
+      if (r.ok) { out.imagesSent++; extrasSent++; await deps.afterSend(); await deps.onExtraSent?.(p, extra, r.messageId); }
+      else deps.log(`foto extra não saiu (${p.id}): ${r.kind}`);
+    }
+    const extrasFailed = rest.length - extrasSent; // inclui as que ficaram sem mandar (tempo ou erro fatal)
+    if (extrasFailed > 0) {
+      out.results[out.results.length - 1].extras_failed = extrasFailed;
+      deps.log(`${extrasFailed} foto(s) extra(s) de ${p.id} não saíram`);
     }
   }
   return out;

@@ -14,7 +14,7 @@ interface Props {
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** Erros em que "Reenviar" repetiria o mesmo erro: cliente sem WhatsApp; loja com 2+ números sem escolha (escolher na janela de envio). */
-const NO_RETRY = new Set(["RECIPIENT_NOT_ON_WHATSAPP", "CHOOSE_WHATSAPP_NUMBER"]);
+const NO_RETRY = new Set(["RECIPIENT_NOT_ON_WHATSAPP", "CHOOSE_WHATSAPP_NUMBER", "FORBIDDEN"]);
 
 /** Progresso do envio do catálogo: fica por cima de qualquer tela, pode ser minimizado e tem botão para interromper. */
 export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
@@ -25,6 +25,7 @@ export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
   const running = state.phase === "running";
   const failed = state.result?.failed ?? 0;
   const fatal = state.result?.fatal ?? null;
+  const extrasFailed = state.result?.extras_failed ?? 0;
   const canRetry = !running && failed > 0 && !(fatal && NO_RETRY.has(fatal.code));
   const ok = !running && !failed && !state.error;
   const pct = state.total ? Math.round((state.sent / state.total) * 100) : 0;
@@ -68,6 +69,9 @@ export function CatalogSendPopup({ state, onStop, onRetry, onClose }: Props) {
           {plural(state.sent, "produto")} de {state.total} enviado{state.sent === 1 ? "" : "s"}
           {!running && failed > 0 && <> · <span className="text-destructive">{failed} {failed > 1 ? "não saíram" : "não saiu"}</span></>}
         </p>
+        {!running && extrasFailed > 0 && (
+          <p className="text-xs text-muted-foreground">{extrasFailed === 1 ? "1 foto extra não saiu" : `${extrasFailed} fotos extras não saíram`} (os produtos foram enviados).</p>
+        )}
         {(fatal?.message ?? state.error) && <p role="alert" className="text-xs text-destructive">{fatal?.message ?? state.error}</p>}
         {fatal?.code === "CHOOSE_WHATSAPP_NUMBER" && !!fatal.numbers?.length && (
           <p className="text-xs text-muted-foreground">Números conectados: {fatal.numbers.map(n => n.name).join(", ")}. Escolha um na janela de envio e mande de novo.</p>

@@ -1,8 +1,10 @@
+import { useCallback, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage } from '@/lib/error-message';
+import { UploadCancelled, uploadWithProgress } from '@/components/atendimentos/attachments/uploadWithProgress';
 import { MAX_ATTACHMENT_BYTES, fileMime, formatBytes, shrinkImage, storageExt } from '@/lib/chat-attachments';
 
 interface SendAttachmentVars {
@@ -53,17 +55,40 @@ async function prepare(tenantId: string, conversationId: string, file: File): Pr
 export function useSendAttachment() {
   const queryClient = useQueryClient();
   const { tenantId, user } = useAuth();
+  /** null = não está subindo; 0–100 = subindo o arquivo (depois de 100 vem o envio, rápido, sem cancelar). */
+  const [progress, setProgress] = useState<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  return useMutation({
+  /** Cancela o upload em andamento: nada vira mensagem e o arquivo não fica no Storage. */
+  const cancel = useCallback(() => abortRef.current?.abort(), []);
+
+  const mutation = useMutation({
     mutationFn: async ({ conversationId, file, caption }: SendAttachmentVars) => {
       if (!tenantId || !user) throw new Error('Sessão expirada. Entre de novo.');
       const attempt = await prepare(tenantId, conversationId, file);
       const { ready, mime, path } = attempt;
       if (!attempt.uploaded) {
-        const up = await supabase.storage.from('chat-media').upload(path, ready, { contentType: mime, upsert: false });
-        // "já existe" = a 1ª tentativa subiu e só a resposta se perdeu
-        if (up.error && !/exists|duplicate/i.test(up.error.message)) throw new Error(`Não foi possível subir o arquivo: ${up.error.message}`);
-        attempt.uploaded = true;
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setProgress(0);
+        try {
+          const upError = await uploadWithProgress({
+            bucket: 'chat-media', path, file: ready, contentType: mime, signal: controller.signal, onProgress: setProgress,
+          });
+          // "já existe" = a 1ª tentativa subiu e só a resposta se perdeu
+          if (upError && !/exists|duplicate/i.test(upError)) throw new Error(`Não foi possível subir o arquivo: ${upError}`);
+          attempt.uploaded = true;
+        } catch (err) {
+          if (err instanceof UploadCancelled) {
+            // se o arquivo chegou a subir antes do cancelamento, apaga; a próxima tentativa começa com caminho novo
+            attempts.delete(file);
+            void supabase.storage.from('chat-media').remove([path]);
+          }
+          throw err;
+        } finally {
+          abortRef.current = null;
+          setProgress(null);
+        }
       }
 
       const { data, error } = await supabase.functions.invoke('send-message', {
@@ -85,10 +110,13 @@ export function useSendAttachment() {
       queryClient.invalidateQueries({ queryKey: ['atendimentos-conversations'] });
     },
     onError: (err) => {
+      if (err instanceof UploadCancelled) { toast.info('Envio do anexo cancelado'); return; }
       toast.error('Anexo não enviado', { description: getErrorMessage(err) || 'Tente de novo.' });
     },
     onSettled: (_data, _err, { conversationId }) => {
       queryClient.invalidateQueries({ queryKey: ['atendimentos-messages', conversationId] });
     },
   });
+
+  return { ...mutation, progress, cancel };
 }

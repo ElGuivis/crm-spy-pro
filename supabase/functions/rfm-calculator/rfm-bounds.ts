@@ -6,6 +6,8 @@
  *   valor (R$ gasto na janela):            M5 >= b3, M4 >= b2, M3 >= b1, M2 >= b0, M1 abaixo
  */
 
+import { brtDate } from '../_shared/brt.ts';
+
 export type Bounds = [number, number, number, number];
 export type RecencyMode = 'auto' | 'rapido' | 'medio' | 'longo' | 'custom';
 export type RecencySource = 'auto' | 'preset' | 'custom' | 'fallback';
@@ -49,6 +51,14 @@ export interface CycleStats {
   sample: number;
 }
 
+/** true se `later` cai num dia de Brasília depois do dia de `first` (mesmo dia = pedido dividido, não é recompra). */
+export function isLaterBrtDay(first: string, later: string): boolean {
+  const a = new Date(first);
+  const b = new Date(later);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return false;
+  return brtDate(b) > brtDate(a);
+}
+
 /** Ciclo de recompra da loja: intervalo entre a 1ª e a 2ª compra da vida de quem começou há 12+ meses. */
 export function repurchaseCycle(
   customers: ReadonlyArray<{ first_order_at: string; second_order_at: string | null }>,
@@ -60,6 +70,8 @@ export function repurchaseCycle(
     if (!c.second_order_at) continue;
     const first = Date.parse(c.first_order_at);
     if (!(first <= limit)) continue;
+    // pedido dividido no mesmo dia (Brasília) não é recompra: a 2ª compra só conta em outro dia
+    if (!isLaterBrtDay(c.first_order_at, c.second_order_at)) continue;
     gaps.push((Date.parse(c.second_order_at) - first) / DAY_MS);
   }
   if (gaps.length === 0) return { p50: null, p75: null, sample: 0 };

@@ -257,9 +257,9 @@ export function ChatComposer({ onSend, disabled, contactName, channelProvider, c
         </div>
       </div>
 
-      {attachment && <AttachmentPreview file={attachment} sending={false} onRemove={() => setAttachment(null)} />}
+      {attachment && <AttachmentPreview file={attachment} sending={false} onRemove={() => setAttachment(null)} metaChannel={channelProvider === 'meta'} />}
       {sendAttachment.isPending && sendAttachment.variables && (
-        <AttachmentPreview file={sendAttachment.variables.file} sending onRemove={() => {}} />
+        <AttachmentPreview file={sendAttachment.variables.file} sending onRemove={() => {}} progress={sendAttachment.progress} onCancel={sendAttachment.cancel} />
       )}
 
       {/* Input area */}

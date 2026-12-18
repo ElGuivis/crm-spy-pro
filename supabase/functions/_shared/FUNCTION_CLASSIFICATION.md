@@ -191,6 +191,7 @@ These are called by pg_cron or other edge functions, never directly by users.
 | li-job-processor | Cron: process LI sync jobs |
 | message-queue-processor | Cron: process message queue |
 | process-outbound-queue | Cron: dispatch outbound messages |
+| chat-media-cleanup | Cron (daily 03:20 BRT): deletes chat-media `/out/` attachments older than 24 h that are in no message and no pending outbound_queue item |
 | instagram-message-requests-poller | Cron: poll Instagram message requests (every 2 min) |
 | nuvemshop-job-processor | Cron: Nuvemshop incremental sync |
 | reactivation-processor | Cron: reactivation automations |

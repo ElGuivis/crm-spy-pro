@@ -11,7 +11,7 @@ export const MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024;
 
 const IMAGE = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const VIDEO = new Set(['video/mp4', 'video/3gpp', 'video/quicktime']);
-const AUDIO = new Set(['audio/mpeg', 'audio/mp3', 'audio/ogg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/amr']);
+const AUDIO = new Set(['audio/mpeg', 'audio/mp3', 'audio/ogg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/x-aac', 'audio/amr', 'audio/opus']);
 
 /** Tipo do arquivo pelo navegador; sem tipo (alguns Android), pela extensão do nome. */
 export function fileMime(file: { type: string; name: string }): string {
@@ -19,8 +19,13 @@ export function fileMime(file: { type: string; name: string }): string {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   const byExt: Record<string, string> = {
     jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
-    mp4: 'video/mp4', mov: 'video/quicktime', '3gp': 'video/3gpp', mp3: 'audio/mpeg', ogg: 'audio/ogg', m4a: 'audio/mp4',
-    pdf: 'application/pdf',
+    heic: 'image/heic', heif: 'image/heif',
+    mp4: 'video/mp4', mov: 'video/quicktime', '3gp': 'video/3gpp', webm: 'video/webm',
+    mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/opus', m4a: 'audio/mp4', aac: 'audio/aac', amr: 'audio/amr', wav: 'audio/wav',
+    pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', zip: 'application/zip',
+    doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   };
   return byExt[ext] ?? 'application/octet-stream';
 }
@@ -31,6 +36,19 @@ export function attachmentKind(mime: string): AttachmentKind {
   if (VIDEO.has(m)) return 'video';
   if (AUDIO.has(m)) return 'audio';
   return 'document';
+}
+
+/**
+ * Número da API oficial da Meta: foto só JPEG/PNG, vídeo só MP4/3GP, áudio AAC/MP4/MPEG/AMR/OGG; o resto vai como
+ * documento (a função faz a mesma troca em kindForProvider). Usado para avisar antes de enviar.
+ */
+export function sentAsDocumentByMeta(mime: string): boolean {
+  const m = mime.toLowerCase();
+  const kind = attachmentKind(m);
+  if (kind === 'image') return !['image/jpeg', 'image/png'].includes(m);
+  if (kind === 'video') return !['video/mp4', 'video/3gpp'].includes(m);
+  if (kind === 'audio') return !['audio/aac', 'audio/x-aac', 'audio/mp4', 'audio/mpeg', 'audio/mp3', 'audio/amr', 'audio/ogg', 'audio/opus'].includes(m);
+  return false;
 }
 
 export const KIND_LABEL: Record<AttachmentKind, string> = {

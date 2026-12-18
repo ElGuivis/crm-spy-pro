@@ -53,6 +53,16 @@ export async function storeCollage(
   return error ? { path: null, error: error.message } : { path, error: null };
 }
 
+/** Apaga uma colagem guardada que ficou sem mensagem (gravar o histórico falhou). Nunca lança: devolve o erro ou null. */
+export async function deleteCollage(supabase: SupabaseClient, path: string): Promise<string | null> {
+  try {
+    const { error } = await supabase.storage.from("chat-media").remove([path]);
+    return error ? error.message : null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
 /** Foto extra do mesmo produto (modo "separadas"), sem legenda, no histórico. */
 export async function recordCatalogExtra(
   supabase: SupabaseClient,

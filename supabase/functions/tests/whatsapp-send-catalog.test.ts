@@ -3,7 +3,9 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { buildCaption, cleanProductName, cleanSizes, formatBRL } from "../whatsapp-send-catalog/caption.ts";
 import { classifySendFailure, describeMedia, type SendOutcome } from "../whatsapp-send-catalog/evolution.ts";
-import { catalogWaitMs, nextAutomationSlot, CATALOG_GAP_MS, CATALOG_GAP_WARM_MS } from "../whatsapp-send-catalog/pace.ts";
+import { catalogWaitMs, createCatalogPacer, nextAutomationSlot, CATALOG_GAP_MS, CATALOG_GAP_WARM_MS } from "../whatsapp-send-catalog/pace.ts";
+import { deleteCollage } from "../whatsapp-send-catalog/record.ts";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { contactSendPhone } from "../whatsapp-send-catalog/target.ts";
 import { runCatalogSend, type RunDeps, type RunInput, type RunProduct } from "../whatsapp-send-catalog/run.ts";
 
@@ -226,4 +228,79 @@ Deno.test("run: produto que não saiu não é cobrado", async () => {
   const r = await runCatalogSend(input([prod("a", ["u1"]), prod("b", ["u2"])]), h.deps);
   assertEquals(charges, ["b"]);
   assertEquals([r.sent, r.charged], [1, 1]);
+});
+
+// ---------- limite de colagens por chamada (18/12/2026) ----------
+Deno.test("run: no máximo 1 colagem por chamada; as demais com colagem voltam skipped collage_limit repetível", async () => {
+  const h = harness(() => ok);
+  const r = await runCatalogSend(input([prod("a", ["u1", "u2"]), prod("b", ["u3", "u4"]), prod("c", ["u5"]), prod("d", ["u6", "u7"])]), h.deps);
+  assertEquals(r.results, [
+    { id: "a", status: "sent", recorded: true },
+    { id: "b", status: "skipped", reason: "collage_limit", retryable: true },
+    { id: "c", status: "sent", recorded: true }, // foto única não gasta CPU de colagem
+    { id: "d", status: "skipped", reason: "collage_limit", retryable: true },
+  ]);
+  assertEquals([r.sent, r.skipped, r.collages], [2, 2, 1]);
+  assertEquals(h.calls.map((c) => c.media), ["B64:u1+u2", "u5"]);
+});
+Deno.test("run: colagem que falhou também conta no limite; modo separadas não tem limite", async () => {
+  const h = harness(() => ok, { collageFails: true });
+  const r = await runCatalogSend(input([prod("a", ["u1", "u2"]), prod("b", ["u3", "u4"])]), h.deps);
+  assertEquals(r.results.map((x) => x.status), ["sent", "skipped"]);
+  const h2 = harness(() => ok);
+  const r2 = await runCatalogSend(input([prod("a", ["u1", "u2"]), prod("b", ["u3", "u4"])], { useCollage: false }), h2.deps);
+  assertEquals([r2.sent, r2.skipped], [2, 0]);
+});
+
+// ---------- foto extra que falha (18/12/2026) ----------
+Deno.test("run: foto extra que não sai é contada em extras_failed e vai para o log; o produto continua enviado", async () => {
+  const h = harness((c) => (c.media === "u2" ? fail("refused") : ok));
+  const logs: string[] = [];
+  h.deps.log = (m) => logs.push(m);
+  const r = await runCatalogSend(input([prod("a", ["u1", "u2", "u3"]), prod("b", ["u4", "u5"])], { useCollage: false }), h.deps);
+  assertEquals(r.results[0], { id: "a", status: "sent", recorded: true, extras_failed: 1 });
+  assertEquals(r.results[1], { id: "b", status: "sent", recorded: true });
+  assertEquals(r.imagesSent, 4);
+  assert(logs.some((m) => m.includes("a") && m.includes("extra")));
+});
+Deno.test("run: extras que ficam sem mandar (tempo esgotado) também entram em extras_failed", async () => {
+  const h = harness(() => ok);
+  const r = await runCatalogSend(input([prod("a", ["u1", "u2", "u3"])], { useCollage: false, extrasDeadline: -1 }), h.deps);
+  assertEquals(r.results[0].extras_failed, 2);
+});
+
+// ---------- colagem órfã ----------
+Deno.test("deleteCollage: apaga do bucket chat-media e nunca lança", async () => {
+  const removed: string[][] = [];
+  const okClient = { storage: { from: (b: string) => ({ remove: (p: string[]) => { assertEquals(b, "chat-media"); removed.push(p); return Promise.resolve({ error: null }); } }) } };
+  assertEquals(await deleteCollage(okClient as unknown as SupabaseClient, "t/c/out/catalogo-1.jpg"), null);
+  assertEquals(removed, [["t/c/out/catalogo-1.jpg"]]);
+  const bad = { storage: { from: () => ({ remove: () => Promise.reject(new Error("rede")) }) } };
+  assertEquals(await deleteCollage(bad as unknown as SupabaseClient, "x"), "rede");
+});
+
+// ---------- ritmo atômico ----------
+Deno.test("pacer: reserva a vez pela RPC e espera o que ela devolve; erro da RPC cai no caminho antigo sem travar", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const slept: number[] = [];
+  const rpcOk = { rpc: (_n: string, a: Record<string, unknown>) => { calls.push(a); return Promise.resolve({ data: 2500, error: null }); } };
+  const p = createCatalogPacer(rpcOk as unknown as SupabaseClient, "inst", (ms) => { slept.push(ms); return Promise.resolve(); });
+  await p.waitTurn(Date.now() + 60_000);
+  assertEquals(slept, [2500]);
+  assertEquals([calls[0].p_instance, calls[0].p_gap_ms, calls[0].p_warm_gap_ms], ["inst", CATALOG_GAP_MS, CATALOG_GAP_WARM_MS]);
+  assertEquals(await p.afterSend(), null);
+  assertEquals([calls[1].p_gap_ms, calls[1].p_max_wait_ms], [0, 0]); // só registra a saída
+  // espera nunca passa do prazo da chamada
+  slept.length = 0;
+  await p.waitTurn(Date.now() + 1000);
+  assert(slept[0] <= 1000);
+  // RPC inexistente (migration não aplicada): cai no leitor antigo, que aqui não acha linha e não espera
+  const legacy = {
+    rpc: () => Promise.resolve({ data: null, error: { message: "function not found" } }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null }) }) }) }),
+  };
+  const p2 = createCatalogPacer(legacy as unknown as SupabaseClient, "inst", (ms) => { slept.push(ms); return Promise.resolve(); });
+  slept.length = 0;
+  await p2.waitTurn(Date.now() + 60_000);
+  assertEquals(slept, []);
 });

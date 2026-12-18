@@ -43,18 +43,19 @@ export function RFMDashboard({ integrationId, sourceType, integrationName }: RFM
   const [page, setPage] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const canCalc = overview?.can_edit === true; // só dono/admin calcula (o servidor também confere)
   const needsCalc = !isLoading && !error && !overview?.effective;
 
   // primeira visita (ou cálculo feito antes da régua nova): calcula sozinho, uma vez por sessão
   useEffect(() => {
-    if (!needsCalc || calculating) return;
+    if (!needsCalc || !canCalc || calculating) return;
     const key = `rfm-auto-${integrationId}`;
     try {
       if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, '1');
     } catch { /* sem sessionStorage: segue sem a trava */ }
     recalc({ silent: true });
-  }, [needsCalc, calculating, integrationId, recalc]);
+  }, [needsCalc, canCalc, calculating, integrationId, recalc]);
 
   const changeFilter = useCallback((next: RFMClientFilter) => {
     setFilter(next);
@@ -83,6 +84,7 @@ export function RFMDashboard({ integrationId, sourceType, integrationName }: RFM
       integrationName={integrationName}
       overview={overview}
       calculating={calculating}
+      canRecalculate={canCalc}
       onRecalculate={() => recalc({})}
       onOpenSettings={() => setSettingsOpen(true)}
     />
@@ -92,7 +94,7 @@ export function RFMDashboard({ integrationId, sourceType, integrationName }: RFM
   if (isLoading) body = <RFMLoading />;
   else if (error) body = <RFMLoadError error={error} onRetry={() => void refetch()} />;
   else if (overview && overview.totals?.customers_all === 0) body = <RFMEmptyBase />;
-  else if (!overview || !overview.effective) body = <RFMNoCalc calculating={calculating} onCalculate={() => recalc({})} />;
+  else if (!overview || !overview.effective) body = <RFMNoCalc calculating={calculating} canCalculate={canCalc} onCalculate={() => recalc({})} />;
   else {
     body = (
       <>

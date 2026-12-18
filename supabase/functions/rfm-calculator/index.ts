@@ -20,6 +20,7 @@ import { fetchCustomerMetrics } from './rfm-fetch.ts'
 import { loadExistingState, recordHistory, type ExistingState, type SegmentChange } from './rfm-history.ts'
 import { buildSnapshotRecords, type SnapshotRecord } from './rfm-records.ts'
 import { runRfmBackground } from './rfm-background.ts'
+import { canTriggerRfm, clearIntegrationRfm } from './rfm-clear.ts'
 
 declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void } | undefined
 
@@ -96,6 +97,10 @@ Deno.serve(async (req) => {
     }
     if (!authResult.isInternal) {
       await requireResource(supabase, "integrations", integrationId, authResult.tenantId!, req)
+      // recálculo é só de dono/admin (a tela esconde o botão, mas a regra vale aqui, no servidor)
+      if (!(await canTriggerRfm(supabase, authResult, integration.tenant_id))) {
+        return new Response(JSON.stringify({ error: 'Só o dono ou um administrador da loja pode recalcular a Matriz RFM.' }), { status: 403, headers: json })
+      }
     }
     const tenantId = integration.tenant_id
     // a origem vem do cadastro da integração (o corpo antigo mandava source_type; o Bling é type 'bling')
@@ -114,6 +119,9 @@ Deno.serve(async (req) => {
     const metrics = await fetchCustomerMetrics(supabase, integrationId, windowStartIso)
     log.info(`[RFM] ${metrics.length} clientes com venda (janela de ${settings.window_months} meses desde ${brtDate(wStart)})`)
     if (metrics.length === 0) {
+      // sem clientes agora: o que ficou de cálculos antigos sai (a limpeza por marca da rodada só roda quando algo é gravado)
+      const failed = await clearIntegrationRfm(supabase, integrationId)
+      if (failed.length > 0) log.error('[RFM] Limpeza da base vazia falhou:', failed)
       return new Response(JSON.stringify({ success: true, total_processed: 0, segments: {}, message: 'Nenhum cliente com venda encontrado' }), { headers: json })
     }
 

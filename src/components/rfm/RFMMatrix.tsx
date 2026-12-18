@@ -3,7 +3,8 @@ import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { RFMGridCell, RFMOverview } from '@/lib/rfm/types';
 import { RFM_GROUPS } from '@/lib/rfm/segments';
-import { frequencyShort, recencyShort, windowText } from '@/lib/rfm/format';
+import { windowText } from '@/lib/rfm/format';
+import { frequencyShort, recencyShort } from '@/lib/rfm/rulers';
 import { cellValue, profitOf, type MatrixMetric } from '@/lib/rfm/profit';
 import { RFMMatrixCell } from './RFMMatrixCell';
 import { RFMMatrixDetail } from './RFMMatrixDetail';

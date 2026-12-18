@@ -17,13 +17,15 @@ const VIDEO = new Set(["video/mp4", "video/3gpp", "video/quicktime"]);
 /** Áudios que o WhatsApp toca, com a extensão que a Evolution usa para achar o tipo. wav e outros vão como documento. */
 const AUDIO_EXT: Record<string, string> = {
   "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/x-m4a": "m4a",
-  "audio/aac": "aac", "audio/amr": "amr",
+  "audio/aac": "aac", "audio/x-aac": "aac", "audio/amr": "amr", "audio/opus": "ogg",
 };
 /** Extensão de documento sem nome com extensão (a Evolution acha o tipo pelo nome do arquivo). */
 const DOC_EXT: Record<string, string> = {
   "application/pdf": "pdf", "text/plain": "txt", "text/csv": "csv", "application/zip": "zip",
   "application/msword": "doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "application/vnd.ms-excel": "xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
+  "video/mp4": "mp4", "video/quicktime": "mov", "video/3gpp": "3gp",
   "image/heic": "heic", "image/heif": "heif", "video/webm": "webm", "audio/wav": "wav", "audio/x-wav": "wav",
 };
 
@@ -33,6 +35,23 @@ export function attachmentKind(mime: string): AttachmentKind {
   if (VIDEO.has(m)) return "video";
   if (AUDIO_EXT[m]) return "audio";
   return "document";
+}
+
+/**
+ * API oficial da Meta (provedor 'meta'): foto só JPEG/PNG, vídeo só MP4/3GP, áudio AAC/MP4/MPEG/AMR/OGG; o resto
+ * (webp, gif, mov, webm...) a Meta recusa como foto/vídeo, mas aceita como DOCUMENTO. Espelhado em src/lib/chat-attachments.ts.
+ */
+const META_IMAGE = new Set(["image/jpeg", "image/png"]);
+const META_VIDEO = new Set(["video/mp4", "video/3gpp"]);
+const META_AUDIO = new Set(["audio/aac", "audio/x-aac", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/amr", "audio/ogg", "audio/opus"]);
+
+export function kindForProvider(kind: AttachmentKind, mime: string, provider: string | null | undefined): AttachmentKind {
+  if (provider !== "meta") return kind;
+  const m = mime.toLowerCase();
+  if (kind === "image" && !META_IMAGE.has(m)) return "document";
+  if (kind === "video" && !META_VIDEO.has(m)) return "document";
+  if (kind === "audio" && !META_AUDIO.has(m)) return "document";
+  return kind;
 }
 
 /** Coluna messages.type (o CHECK aceita file, não document). */

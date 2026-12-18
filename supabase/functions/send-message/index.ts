@@ -4,7 +4,7 @@ import { requireUserAuth } from "../_shared/auth-guard.ts";
 import { requireResource } from "../_shared/resource-guard.ts";
 import { getRestrictedCorsHeaders } from "../_shared/cors.ts";
 import { getCorrelationId, createLogger } from "../_shared/correlation.ts";
-import { messageTypeFor, parseAttachment, placeholderFor, type QueuedMedia } from "../_shared/chat-attachment.ts";
+import { kindForProvider, messageTypeFor, parseAttachment, placeholderFor, type QueuedMedia } from "../_shared/chat-attachment.ts";
 
 interface SendMessagePayload {
   conversation_id: string;
@@ -84,6 +84,12 @@ serve(async (req) => {
       const probe = await supabase.storage.from('chat-media').createSignedUrl(parsed.media.path, 60);
       if (probe.error) return bad('Arquivo do anexo não encontrado. Tente anexar de novo.');
       media = parsed.media;
+      // API oficial da Meta recusa webp/gif/mov... como foto ou vídeo: vai como documento (nunca falha calado na fila)
+      if (conversation.channel_id) {
+        const { data: ch } = await supabase.from('whatsapp_channels').select('provider').eq('id', conversation.channel_id).maybeSingle();
+        const kind = kindForProvider(media.kind, media.mime, ch?.provider);
+        if (kind !== media.kind) media = { ...media, kind };
+      }
     }
     const caption = content.trim();
     const storedContent = media ? (caption || placeholderFor(media.kind, media.file_name)) : content;

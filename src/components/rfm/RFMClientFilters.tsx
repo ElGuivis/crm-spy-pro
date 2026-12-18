@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Search, X } from 'lucide-react';
 import type { RFMBounds, RFMGroupKey } from '@/lib/rfm/types';
 import { RFM_GROUPS, RFM_SEGMENTS } from '@/lib/rfm/segments';
-import { frequencyRange, recencyRange } from '@/lib/rfm/format';
+import { frequencyRange, recencyRange } from '@/lib/rfm/rulers';
 import { EMPTY_CLIENT_FILTER, SORT_LABEL, type RFMClientBase, type RFMClientFilter, type RFMClientSort } from '@/hooks/useRFMClients';
 
 interface RFMClientFiltersProps {

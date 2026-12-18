@@ -7,7 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Info, Loader2 } from 'lucide-react';
 import type { RFMBounds, RFMOverview, RFMRecencyMode, RFMSettings } from '@/lib/rfm/types';
-import { DEFAULT_FREQUENCY, RECENCY_MODE_LABEL, RECENCY_PRESETS, boundsProblem, brl, int } from '@/lib/rfm/format';
+import { brl, int } from '@/lib/rfm/format';
+import { DEFAULT_FREQUENCY, RECENCY_MODE_LABEL, RECENCY_PRESETS, boundsProblem } from '@/lib/rfm/rulers';
 import { useSaveRFMSettings, type RFMSourceType } from '@/hooks/useRFMSettings';
 import { RFMBoundsFields, type BoundsDraft } from './RFMBoundsFields';
 

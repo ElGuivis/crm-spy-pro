@@ -60,7 +60,7 @@ export function CatalogSendProvider({ children }: { children: ReactNode }) {
       if (result.fatal) toast({ title: "Envio do catálogo parado", description: result.fatal.message, variant: "destructive" });
     } catch (e) {
       const message = e instanceof Error ? e.message : "Não foi possível enviar.";
-      setState((s) => (s ? { ...s, phase: "done", stopping: false, error: message, result: { sent: 0, failed: job.products.length, images_sent: 0, token_cost: 0, pending: job.products, stopped: false, error: message, fatal: null, recorded: [] } } : s));
+      setState((s) => (s ? { ...s, phase: "done", stopping: false, error: message, result: { sent: 0, failed: job.products.length, images_sent: 0, token_cost: 0, extras_failed: 0, pending: job.products, stopped: false, error: message, fatal: null, recorded: [] } } : s));
       toast({ title: "Erro ao enviar o catálogo", description: message, variant: "destructive" });
     } finally {
       runningRef.current = false;

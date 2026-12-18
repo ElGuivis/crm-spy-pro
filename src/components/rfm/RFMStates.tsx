@@ -32,18 +32,22 @@ function Empty({ icon: Icon, title, children }: { icon: typeof Calculator; title
 }
 
 /** Loja sem cálculo com a régua nova (primeira visita ou cálculo antigo). */
-export function RFMNoCalc({ calculating, onCalculate }: { calculating: boolean; onCalculate: () => void }) {
+export function RFMNoCalc({ calculating, canCalculate, onCalculate }: { calculating: boolean; canCalculate: boolean; onCalculate: () => void }) {
   return (
     <Empty icon={Calculator} title={calculating ? 'Calculando a matriz…' : 'A matriz ainda não foi calculada'}>
       <p className="max-w-md text-sm text-muted-foreground">
-        {calculating
+        {!canCalculate
+          ? 'A matriz desta loja ainda não foi calculada. O dono ou um administrador pode calcular; ela também roda sozinha todo dia de madrugada.'
+          : calculating
           ? 'Estamos analisando os pedidos pagos da loja. Leva alguns segundos; a tela atualiza sozinha.'
           : 'O cálculo analisa os pedidos pagos e separa os clientes em segmentos. Depois disso ele roda sozinho todo dia de madrugada.'}
       </p>
-      <Button onClick={onCalculate} disabled={calculating} className="gap-2">
-        {calculating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Calculator className="h-4 w-4" aria-hidden />}
-        {calculating ? 'Calculando…' : 'Calcular agora'}
-      </Button>
+      {canCalculate && (
+        <Button onClick={onCalculate} disabled={calculating} className="gap-2">
+          {calculating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Calculator className="h-4 w-4" aria-hidden />}
+          {calculating ? 'Calculando…' : 'Calcular agora'}
+        </Button>
+      )}
     </Empty>
   );
 }

@@ -28,8 +28,8 @@ const BATCH = 500
 async function categoryStep(c: RfmBackgroundContext): Promise<number> {
   const { supabase, ctx, log } = c
   const rows = await fetchCategoryMetrics(supabase, ctx.integrationId, c.windowStartIso)
-  if (rows.length === 0) return 0
-  const liNames = ctx.sourceType === 'loja_integrada' ? await fetchLiCategoryNames(supabase, ctx.integrationId, log) : new Map<string, string>()
+  // sem linhas de categoria: segue (não sai cedo) para a limpeza apagar o que ficou de cálculos antigos
+  const liNames = rows.length > 0 && ctx.sourceType === 'loja_integrada' ? await fetchLiCategoryNames(supabase, ctx.integrationId, log) : new Map<string, string>()
   const nameOf = (r: CategoryMetricRow): string => {
     if (r.category_name) return r.category_name
     if (r.category_id) return liNames.get(r.category_id) || `cat_${r.category_id}`

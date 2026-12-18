@@ -10,6 +10,9 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4
  *  - fotos extras do mesmo produto (modo "separadas") ~2 s.
  * Cada foto enviada também empurra a próxima vez das automações (next_slot_at) para daqui a 30 s (90 s no aquecimento):
  * avisos de pedido/carrinho não saem no meio de um catálogo.
+ * 18/12/2026: a vez é RESERVADA de forma atômica pela RPC claim_catalog_send_slot (linha travada; antes: ler, esperar e
+ * gravar depois deixava dois envios simultâneos saírem juntos). catalogWaitMs/nextAutomationSlot são a mesma conta em
+ * TypeScript: testadas e usadas no caminho antigo (RPC ainda não aplicada no banco).
  */
 export const CATALOG_GAP_MS = 4_000;
 export const CATALOG_GAP_WARM_MS = 10_000;
@@ -48,14 +51,13 @@ async function readPace(supabase: SupabaseClient, instance: string): Promise<Pac
   return (data as PaceRow | null) ?? null;
 }
 
-/** Espera a vez do catálogo (sem passar do `deadlineMs`). Erro na leitura = não espera (não trava o atendente). */
-export async function waitCatalogTurn(supabase: SupabaseClient, instance: string, deadlineMs: number): Promise<void> {
+async function legacyWait(supabase: SupabaseClient, instance: string, deadlineMs: number): Promise<void> {
   const row = await readPace(supabase, instance).catch(() => null);
   const wait = Math.min(catalogWaitMs(row, Date.now(), Math.random()), Math.max(0, deadlineMs - Date.now()));
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 }
 
-/** Registra a foto enviada no ritmo do número (última saída + segura as automações). Falha aqui só vai para o log. */
+/** Caminho antigo (não atômico): registra a foto enviada no ritmo do número. Falha só vai para o log. */
 export async function registerCatalogSend(supabase: SupabaseClient, instance: string): Promise<string | null> {
   try {
     const row = await readPace(supabase, instance);
@@ -70,4 +72,42 @@ export async function registerCatalogSend(supabase: SupabaseClient, instance: st
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
+}
+
+export interface CatalogPacer {
+  /** Reserva a vez do catálogo e espera (sem passar do `deadlineMs`). Erro = não trava o atendente. */
+  waitTurn(deadlineMs: number): Promise<void>;
+  /** Depois de uma foto enviada: registra a saída. Devolve o erro (para o log) ou null. */
+  afterSend(): Promise<string | null>;
+}
+
+/**
+ * Ritmo do catálogo num número. Usa a RPC atômica claim_catalog_send_slot; se ela ainda não existe (migration não aplicada)
+ * ou falha, cai no caminho antigo (ler/esperar/gravar), que é o comportamento de antes de 18/12/2026.
+ */
+export function createCatalogPacer(
+  supabase: SupabaseClient, instance: string,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): CatalogPacer {
+  let atomic = true;
+  const claim = (gap: number, warmGap: number, maxWait: number) => supabase.rpc("claim_catalog_send_slot", {
+    p_instance: instance, p_gap_ms: gap, p_warm_gap_ms: warmGap,
+    p_hold_s: AUTOMATION_HOLD_S, p_hold_warm_s: AUTOMATION_HOLD_WARM_S, p_max_wait_ms: maxWait,
+  });
+  return {
+    async waitTurn(deadlineMs) {
+      if (!atomic) return legacyWait(supabase, instance, deadlineMs);
+      const maxWait = Math.max(0, Math.min(deadlineMs - Date.now(), 120_000));
+      const { data, error } = await claim(CATALOG_GAP_MS, CATALOG_GAP_WARM_MS, maxWait);
+      if (error) { atomic = false; return legacyWait(supabase, instance, deadlineMs); }
+      const wait = typeof data === "number" ? Math.min(data, maxWait) : 0;
+      if (wait > 0) await sleep(wait);
+    },
+    async afterSend() {
+      if (!atomic) return registerCatalogSend(supabase, instance);
+      // só registra a saída (intervalo 0): não espera e não adianta a vez já reservada
+      const { error } = await claim(0, 0, 0);
+      return error ? error.message : null;
+    },
+  };
 }

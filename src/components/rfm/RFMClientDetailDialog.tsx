@@ -4,9 +4,8 @@ import { Mail, MessageCircle } from 'lucide-react';
 import type { RFMOverview } from '@/lib/rfm/types';
 import { RFM_HISTORIC, segmentInfo } from '@/lib/rfm/segments';
 import type { RFMClientRow } from '@/hooks/useRFMClients';
-import {
-  brl, brlCents, daysAgo, fmtDay, frequencyRange, int, monetaryRange, plural, recencyRange,
-} from '@/lib/rfm/format';
+import { brl, brlCents, daysAgo, fmtDay, int, plural } from '@/lib/rfm/format';
+import { frequencyRange, monetaryRange, recencyRange } from '@/lib/rfm/rulers';
 import { SegmentLabel } from './RFMClientRow';
 
 /** Link do WhatsApp (sem texto pronto: quem escreve é a loja). null sem telefone válido. */

@@ -9,8 +9,8 @@ import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { buildCollageJpeg } from "../_shared/catalog-collage.ts";
 import { describeMedia, sendCatalogMedia } from "./evolution.ts";
 import { resolveTarget, TargetError } from "./target.ts";
-import { registerCatalogSend, waitCatalogTurn } from "./pace.ts";
-import { recordCatalogExtra, recordCatalogMessage, storeCollage, touchConversation } from "./record.ts";
+import { createCatalogPacer } from "./pace.ts";
+import { deleteCollage, recordCatalogExtra, recordCatalogMessage, storeCollage, touchConversation } from "./record.ts";
 import { runCatalogSend, type RunProduct } from "./run.ts";
 
 /**
@@ -20,6 +20,8 @@ import { runCatalogSend, type RunProduct } from "./run.ts";
  *          phone + whatsapp_integration_id? (menu), sender_name? }
  * Resposta 200: { sent, failed, skipped, images_sent, collages, token_cost, results[], fatal?, resolved_phone?, whatsapp_number }
  * Erro antes de enviar (nada cobrado): { error (texto para a tela), code, numbers? } com 400/402/403/409.
+ * Permissão (18/12/2026): conversa = módulo "conversations" (Atendimentos); menu Catálogo = módulo "products" (a rota
+ * /catalogo-whatsapp). Sem permissão = 403 FORBIDDEN antes de qualquer envio ou cobrança.
  * Envio em chamadas pequenas (o navegador manda 1 produto com colagem por chamada: limite de ~3 s de CPU do runtime).
  */
 
@@ -62,6 +64,11 @@ Deno.serve(async (req) => {
 
     const body = (await req.json().catch(() => ({}))) as Body;
     assertTenantMatch(tenantId, body.tenant_id, req);
+    const moduleName = body.conversation_id ? "conversations" : "products";
+    const { data: allowed } = await supabase.rpc("has_module_permission", { _user_id: userId, _module: moduleName, _require_edit: false });
+    if (allowed !== true) {
+      return json({ error: "Você não tem permissão para enviar o catálogo pelo WhatsApp. Peça ao administrador da loja.", code: "FORBIDDEN" }, 403);
+    }
     const rawProducts = Array.isArray(body.products) ? body.products as Record<string, unknown>[] : [];
     if (!body.tenant_id || !rawProducts.length) return json({ error: "Nenhum produto para enviar.", code: "MISSING_FIELDS" }, 400);
     if (rawProducts.length > MAX_PRODUCTS_PER_CALL) return json({ error: "Produtos demais numa chamada.", code: "TOO_MANY_PRODUCTS" }, 400);
@@ -98,6 +105,7 @@ Deno.serve(async (req) => {
     // colagem do produto atual (o laço é sequencial): depois de enviada, vai para o histórico no lugar da 1ª foto
     let lastCollage: { key: string; jpeg: Uint8Array } | null = null;
     const conv = target.conversation;
+    const pacer = createCatalogPacer(supabase, target.instance);
 
     const run = await runCatalogSend({
       products,
@@ -123,9 +131,9 @@ Deno.serve(async (req) => {
         lastCollage = { key: urls.join("\n"), jpeg };
         return encodeBase64(jpeg);
       },
-      waitTurn: (deadline) => waitCatalogTurn(supabase, target.instance, deadline),
+      waitTurn: (deadline) => pacer.waitTurn(deadline),
       afterSend: async () => {
-        const err = await registerCatalogSend(supabase, target.instance);
+        const err = await pacer.afterSend();
         if (err) log.warn(`[CATALOG] ritmo não registrado: ${err}`);
       },
       // cobra na hora: se a chamada cair depois (limite de CPU, reinício), o que saiu já está pago
@@ -147,9 +155,10 @@ Deno.serve(async (req) => {
         lastCollage = null;
         if (!conv) return false;
         let media = info.mainPhoto;
+        let storedPath: string | null = null;
         if (collage) {
           const stored = await storeCollage(supabase, tenantId, conv.id, collage);
-          if (stored.path) media = stored.path;
+          if (stored.path) { media = stored.path; storedPath = stored.path; }
           else log.warn(`[CATALOG] colagem não guardada (${p.id}), histórico com a 1ª foto: ${stored.error}`);
         }
         const err = await recordCatalogMessage(supabase, {
@@ -157,7 +166,15 @@ Deno.serve(async (req) => {
           providerMessageId: info.messageId, product: { id: p.id, source: typeof p.source === "string" ? p.source : null },
           photos: p.images.length, layout: info.layout,
         });
-        if (err) { recordErrors++; log.error(`[CATALOG] histórico não gravado (${p.id}): ${err}`); }
+        if (err) {
+          recordErrors++;
+          log.error(`[CATALOG] histórico não gravado (${p.id}): ${err}`);
+          // a colagem guardada ficou sem mensagem dona: apaga (sem quebrar o envio, que já saiu)
+          if (storedPath) {
+            const delErr = await deleteCollage(supabase, storedPath);
+            if (delErr) log.warn(`[CATALOG] colagem órfã não apagada (${storedPath}): ${delErr}`);
+          }
+        }
         return !err;
       },
       onExtraSent: async (p, photo, messageId) => {
