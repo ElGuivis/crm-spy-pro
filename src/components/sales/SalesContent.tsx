@@ -223,7 +223,7 @@ export function SalesContent({ integrationId }: SalesContentProps) {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Pedidos</p>
-                <p className="text-2xl font-bold">{stats.orders}</p>
+                <p className="text-2xl font-bold tabular-nums">{Number(stats.orders).toLocaleString("pt-BR")}</p>
               </div>
               <ShoppingCart className="h-8 w-8 text-primary opacity-50" />
             </div>

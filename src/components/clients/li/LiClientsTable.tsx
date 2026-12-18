@@ -53,7 +53,7 @@ export function LiClientsTable({ clients, isLoading, pageSize, searchTerm, isSyn
             <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground hidden md:table-cell">Email</th>
             <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground hidden lg:table-cell">Cidade/UF</th>
             <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground hidden xl:table-cell">Nascimento</th>
-            <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground hidden xl:table-cell">CPF/CNPJ</th>
+            <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground hidden 2xl:table-cell">CPF/CNPJ</th>
             <th className="px-4 py-3 text-right text-sm font-medium text-muted-foreground">Ações</th>
           </tr>
         </thead>
@@ -98,7 +98,7 @@ export function LiClientsTable({ clients, isLoading, pageSize, searchTerm, isSyn
               >
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
+                    <div className="h-9 w-9 shrink-0 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
                       {getInitials(client.name)}
                     </div>
                     <div>
@@ -127,7 +127,7 @@ export function LiClientsTable({ clients, isLoading, pageSize, searchTerm, isSyn
                 <td className="px-4 py-3 hidden xl:table-cell">
                   <span className="text-sm text-muted-foreground">{getBirthdate(client)}</span>
                 </td>
-                <td className="px-4 py-3 text-sm text-muted-foreground hidden xl:table-cell">
+                <td className="px-4 py-3 text-sm text-muted-foreground hidden 2xl:table-cell">
                   {client.doc || "-"}
                 </td>
                 <td className="px-4 py-3 text-right">

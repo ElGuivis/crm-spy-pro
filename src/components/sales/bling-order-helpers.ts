@@ -1,5 +1,6 @@
 import { format, differenceInYears } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { orderStatusTone, type StatusTone } from "@/lib/order-status-tone";
 
 export function calculateAge(birthDate: string | null): number | null {
   if (!birthDate) return null;
@@ -66,19 +67,8 @@ export function formatDateShort(dateStr: string | null): string {
   }
 }
 
-export function getStatusColor(status: string | null): "default" | "secondary" | "destructive" | "outline" {
-  if (!status) return "secondary";
-  const lowerStatus = status.toLowerCase();
-  if (lowerStatus.includes("pago") || lowerStatus.includes("completo") || lowerStatus.includes("enviado") || lowerStatus.includes("atendido")) {
-    return "default";
-  }
-  if (lowerStatus.includes("aguard") || lowerStatus.includes("pendent") || lowerStatus.includes("aberto")) {
-    return "secondary";
-  }
-  if (lowerStatus.includes("cancel")) {
-    return "destructive";
-  }
-  return "outline";
+export function getStatusColor(status: string | null): StatusTone {
+  return orderStatusTone(status);
 }
 
 export function getFreteResponsavel(fretePorConta: number | null): string {

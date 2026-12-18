@@ -99,7 +99,7 @@ export function BlingSalesContent({ integrationId }: BlingSalesContentProps) {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card><CardContent className="pt-6"><div className="flex items-center justify-between"><div><p className="text-sm text-muted-foreground">Pedidos</p><p className="text-2xl font-bold">{d.stats.orders}</p></div><ShoppingCart className="h-8 w-8 text-primary opacity-50" /></div></CardContent></Card>
+        <Card><CardContent className="pt-6"><div className="flex items-center justify-between"><div><p className="text-sm text-muted-foreground">Pedidos</p><p className="text-2xl font-bold tabular-nums">{Number(d.stats.orders).toLocaleString("pt-BR")}</p></div><ShoppingCart className="h-8 w-8 text-primary opacity-50" /></div></CardContent></Card>
         <Card><CardContent className="pt-6"><div className="flex items-center justify-between"><div><p className="text-sm text-muted-foreground">Última Sincronização</p><p className="text-sm font-medium">{d.formatLastSync(d.stats.lastOrdersSync)}</p></div><Clock className="h-8 w-8 text-muted-foreground opacity-50" /></div></CardContent></Card>
       </div>
 

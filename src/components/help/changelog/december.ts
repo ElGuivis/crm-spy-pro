@@ -3,6 +3,16 @@ import type { ChangelogEntry } from './types';
 /** Dezembro de 2026. Mais recente primeiro. */
 export const DECEMBER_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.22.0',
+    date: '18 Dez 2026',
+    items: [
+      { type: 'improvement', text: 'Vendas: o status de cada pedido tem uma cor suave e legível, igual em todas as lojas: verde para pago e entregue, azul para enviado ou em separação, amarelo para aguardando e vermelho para cancelado ou devolvido' },
+      { type: 'improvement', text: 'Vendas e Clientes: os totais aparecem com ponto de milhar (9.969 pedidos) e os números ficam alinhados nas tabelas' },
+      { type: 'improvement', text: 'Vendas e Clientes no celular: os botões do topo ficam em duas colunas, sem sobrar espaço, e "Excluir dados" vem por último, longe de um toque por engano' },
+      { type: 'fix', text: 'Clientes: as iniciais no círculo não ficam mais espremidas em nomes longos, e a coluna Ações não é mais cortada em telas médias (o CPF/CNPJ aparece nas telas grandes e dentro do cliente)' },
+    ],
+  },
+  {
     version: '4.21.0',
     date: '18 Dez 2026',
     items: [

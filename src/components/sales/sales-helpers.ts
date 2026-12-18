@@ -3,6 +3,7 @@ import { ptBR } from "date-fns/locale";
 import { jsonAs } from "@/lib/json-access";
 import type { LiOrderRaw, LiOrderTotals, LiOrderPayment, LiOrderShipping } from "@/lib/store-json";
 import { DBOrder, DBOrderItem, OrderView, OrderItemView } from "./sales-types";
+import { orderStatusTone, type StatusTone } from "@/lib/order-status-tone";
 
 export function getMostRecentSync(integration: {
   last_sync_at?: string | null; last_sync_orders_at?: string | null; last_orders_sync_at?: string | null;
@@ -89,11 +90,6 @@ export function formatLastSync(dateStr: string | null): string {
   catch { return "Nunca"; }
 }
 
-export function getStatusColor(status: string | null): "default" | "secondary" | "destructive" | "outline" {
-  if (!status) return "secondary";
-  const s = status.toLowerCase();
-  if (s.includes("pago") || s.includes("completo") || s.includes("enviado")) return "default";
-  if (s.includes("aguard") || s.includes("pendent")) return "secondary";
-  if (s.includes("cancel")) return "destructive";
-  return "outline";
+export function getStatusColor(status: string | null): StatusTone {
+  return orderStatusTone(status);
 }

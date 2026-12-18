@@ -96,9 +96,9 @@ export function SyncStatusBadge({ integrationId, syncType }: SyncStatusBadgeProp
 
   if (loading) {
     return (
-      <Badge variant="outline" className="gap-1.5 text-xs animate-pulse">
-        <RefreshCw className="h-3 w-3" />
-        Carregando...
+      <Badge variant="neutral" className="gap-1.5 text-xs">
+        <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+        Carregando…
       </Badge>
     );
   }
@@ -107,18 +107,15 @@ export function SyncStatusBadge({ integrationId, syncType }: SyncStatusBadgeProp
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Badge 
-            variant="outline" 
-            className="gap-1.5 text-xs border-green-500/50 text-green-600 bg-green-500/10"
-          >
-            <CheckCircle2 className="h-3 w-3" />
+          <Badge variant="success" className="gap-1.5 text-xs" tabIndex={0}>
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
             Auto-sync ativo
           </Badge>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-xs">
           <div className="space-y-1 text-xs">
             <p className="font-medium flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
               Sincronização automática de {LABEL_MAP[syncType]}
             </p>
             <p className="text-muted-foreground flex items-center gap-1.5">

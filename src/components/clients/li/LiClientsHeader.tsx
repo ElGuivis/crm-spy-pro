@@ -21,16 +21,28 @@ export function LiClientsHeader({ integrationId, integrationName, syncStatus, ch
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => navigate("/clients")}>
-          <ArrowLeft className="h-5 w-5" />
+        <Button variant="ghost" size="icon" onClick={() => navigate("/clients")} aria-label="Voltar">
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </Button>
         <div>
           <h1 className="text-2xl font-bold text-foreground">{integrationName || "Clientes"}</h1>
           <p className="text-muted-foreground">Gerencie os clientes desta loja</p>
         </div>
       </div>
-      <div className="flex gap-2 items-center flex-wrap">
-        <SyncStatusBadge integrationId={integrationId} syncType="customers" />
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div className="col-span-2 sm:col-auto">
+          <SyncStatusBadge integrationId={integrationId} syncType="customers" />
+        </div>
+        <Button variant="outline" onClick={onCheckNew} disabled={checkingNew || syncStatus.isActive}>
+          <Zap className={`h-4 w-4 mr-2 ${checkingNew ? "animate-pulse" : ""}`} aria-hidden="true" />
+          {checkingNew ? "Verificando…" : "Verificar novos"}
+        </Button>
+        <Button variant="outline" onClick={onSync} disabled={syncStatus.isActive || checkingNew}>
+          {syncStatus.isActive ? <RefreshCw className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" /> :
+            syncStatus.status === "completed" ? <CheckCircle className="h-4 w-4 mr-2 text-emerald-600" aria-hidden="true" /> :
+            <RefreshCw className="h-4 w-4 mr-2" aria-hidden="true" />}
+          {syncStatus.isActive ? "Sincronizando…" : syncStatus.status === "completed" ? "Concluído" : "Sincronizar"}
+        </Button>
         <DeleteIntegrationDataButton
           integrationId={integrationId}
           dataType="clientes"
@@ -40,16 +52,6 @@ export function LiClientsHeader({ integrationId, integrationName, syncStatus, ch
             queryClient.invalidateQueries({ queryKey: ["li-clients-count", integrationId] });
           }}
         />
-        <Button variant="outline" onClick={onCheckNew} disabled={checkingNew || syncStatus.isActive}>
-          <Zap className={`h-4 w-4 mr-2 ${checkingNew ? "animate-pulse" : ""}`} />
-          {checkingNew ? "Verificando..." : "Verificar Novos"}
-        </Button>
-        <Button variant="outline" onClick={onSync} disabled={syncStatus.isActive || checkingNew}>
-          {syncStatus.isActive ? <RefreshCw className="h-4 w-4 mr-2 animate-spin" /> :
-            syncStatus.status === "completed" ? <CheckCircle className="h-4 w-4 mr-2 text-green-500" /> :
-            <RefreshCw className="h-4 w-4 mr-2" />}
-          {syncStatus.isActive ? "Sincronizando..." : syncStatus.status === "completed" ? "Concluído!" : "Sincronizar"}
-        </Button>
       </div>
     </div>
   );

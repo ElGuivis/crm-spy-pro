@@ -134,8 +134,8 @@ export function DeleteIntegrationDataButton({
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger asChild>
         <Button variant={variant} className="text-destructive hover:text-destructive">
-          <Trash2 className="h-4 w-4 mr-2" />
-          Excluir Dados
+          <Trash2 className="h-4 w-4 mr-2" aria-hidden="true" />
+          Excluir dados
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>

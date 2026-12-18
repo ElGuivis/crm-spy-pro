@@ -10,6 +10,7 @@ import { ptBR } from "date-fns/locale";
 import { createLogger } from '@/lib/logger';
 const log = createLogger('useBlingSalesData');
 import type { BlingDeliveryAddress, BlingVolume, BlingParcela } from "@/lib/store-json";
+import { orderStatusTone, colorNameTone, type StatusTone } from "@/lib/order-status-tone";
 
 export interface BlingOrder {
   id: string;
@@ -209,20 +210,12 @@ export function useBlingSalesData(integrationId: string) {
     }
   };
 
-  const getStatusColor = (status: string | null, situacaoId: number | null): "default" | "destructive" | "outline" | "secondary" => {
+  const getStatusColor = (status: string | null, situacaoId: number | null): StatusTone => {
     if (situacaoId) {
       const customColor = getColor('order_status', String(situacaoId));
-      if (customColor) {
-        const colorMap: Record<string, "default" | "destructive" | "outline" | "secondary"> = { green: 'default', yellow: 'secondary', red: 'destructive', blue: 'outline', purple: 'outline', orange: 'secondary', gray: 'secondary' };
-        return colorMap[customColor] || 'outline';
-      }
+      if (customColor) return colorNameTone(customColor);
     }
-    if (!status) return "secondary";
-    const ls = status.toLowerCase();
-    if (ls.includes("pago") || ls.includes("completo") || ls.includes("enviado") || ls.includes("atendido")) return "default";
-    if (ls.includes("aguard") || ls.includes("pendent") || ls.includes("aberto")) return "secondary";
-    if (ls.includes("cancel")) return "destructive";
-    return "outline";
+    return orderStatusTone(status);
   };
 
   const getStatusDisplayName = (status: string | null, situacaoId: number | null) => {

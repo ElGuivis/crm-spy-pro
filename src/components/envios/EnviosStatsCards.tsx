@@ -100,7 +100,7 @@ export function EnviosStatsCards({ globalStats, stats, cardFilter, onCardClick, 
         <Card className="bg-gradient-to-r from-primary/10 to-primary/5">
           <CardContent className="pt-4 pb-3">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-primary/20 flex items-center justify-center">
+              <div className="h-10 w-10 shrink-0 rounded-full bg-primary/20 flex items-center justify-center">
                 <TrendingUp className="h-5 w-5 text-primary" />
               </div>
               <div>

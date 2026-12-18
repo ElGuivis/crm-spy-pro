@@ -12,6 +12,12 @@ const badgeVariants = cva(
         secondary: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
         destructive: "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
         outline: "text-foreground",
+        // Selos suaves (status): fundo claro, texto escuro da mesma cor, contorno fino
+        success: "border-transparent bg-emerald-50 font-medium text-emerald-800 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+        warning: "border-transparent bg-amber-50 font-medium text-amber-800 ring-1 ring-inset ring-amber-600/25 dark:bg-amber-500/10 dark:text-amber-300",
+        danger: "border-transparent bg-red-50 font-medium text-red-700 ring-1 ring-inset ring-red-600/15 dark:bg-red-500/10 dark:text-red-300",
+        info: "border-transparent bg-sky-50 font-medium text-sky-800 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300",
+        neutral: "border-transparent bg-muted font-medium text-muted-foreground ring-1 ring-inset ring-foreground/10",
       },
     },
     defaultVariants: {

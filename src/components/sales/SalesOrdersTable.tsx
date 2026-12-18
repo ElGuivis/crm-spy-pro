@@ -40,7 +40,7 @@ export function SalesOrdersTable({
     <Card>
       <CardHeader>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <CardTitle>Pedidos ({totalOrders})</CardTitle>
+          <CardTitle>Pedidos ({Number(totalOrders).toLocaleString("pt-BR")})</CardTitle>
           <div className="relative w-full sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input placeholder="Buscar pedidos..." value={searchTerm} onChange={(e) => onSearchChange(e.target.value)} className="pl-9" />
@@ -102,8 +102,8 @@ export function SalesOrdersTable({
                     <TableCell className="font-medium">{formatCurrency(order.valor_total)}</TableCell>
                     <TableCell className="text-muted-foreground">{formatDate(order.created_at_remote)}</TableCell>
                     <TableCell className="text-right">
-                      <Button variant="ghost" size="sm" onClick={() => onViewDetails(order)}>
-                        <Eye className="h-4 w-4" />
+                      <Button variant="ghost" size="sm" onClick={() => onViewDetails(order)} aria-label={`Ver pedido ${order.order_number ?? ""}`}>
+                        <Eye className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </TableCell>
                   </TableRow>

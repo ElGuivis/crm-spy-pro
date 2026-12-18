@@ -3,6 +3,7 @@ import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
 import { Json } from "@/integrations/supabase/types";
 import type { LiShippingAddress } from "@/lib/store-json";
+import { orderStatusTone } from "@/lib/order-status-tone";
 
 export interface OrderItemView {
   id: string;
@@ -79,15 +80,7 @@ export const safeString = (value: unknown): string => {
   return String(value);
 };
 
-export const getStatusColor = (status: string | null) => {
-  if (!status) return "secondary";
-  const s = status.toLowerCase();
-  if (s.includes('pago') || s.includes('aprovado') || s.includes('concluido') || s.includes('entregue')) return "default";
-  if (s.includes('pendente') || s.includes('aguardando')) return "secondary";
-  if (s.includes('cancelado') || s.includes('estornado')) return "destructive";
-  if (s.includes('enviado') || s.includes('transporte')) return "outline";
-  return "secondary";
-};
+export const getStatusColor = (status: string | null) => orderStatusTone(status);
 
 export const copyToClipboard = (text: string, label: string) => {
   navigator.clipboard.writeText(text);

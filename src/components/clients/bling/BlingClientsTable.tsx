@@ -74,7 +74,7 @@ export function BlingClientsTable({ clients, isLoading, pageSize, searchTerm, or
                 <tr key={client.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center text-primary font-medium text-sm">
+                      <div className="h-9 w-9 shrink-0 rounded-full bg-primary/10 flex items-center justify-center text-primary font-medium text-sm">
                         {getInitials(client.nome)}
                       </div>
                       <div>

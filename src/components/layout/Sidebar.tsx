@@ -213,7 +213,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
           {/* User section */}
           <div className="border-t border-sidebar-border p-3">
             <div className="flex items-center gap-3 rounded-lg px-3 py-2">
-              <div className="h-9 w-9 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
+              <div className="h-9 w-9 shrink-0 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
                 {getUserInitials()}
               </div>
               <div className="flex-1">
@@ -299,7 +299,7 @@ export function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
       {/* User section */}
       <div className="border-t border-sidebar-border p-3">
         <div className={cn("flex items-center gap-3 rounded-lg px-3 py-2", collapsed && "justify-center")}>
-          <div className="relative h-9 w-9 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
+          <div className="relative h-9 w-9 shrink-0 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-semibold text-sm">
             {getUserInitials()}
             <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-primary border-2 border-sidebar" />
           </div>
